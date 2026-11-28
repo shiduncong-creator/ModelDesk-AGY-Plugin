@@ -1,4 +1,4 @@
-"""React and trajectory bindings for the 2.35 desktop renderer."""
+"""React and trajectory bindings for supported desktop renderers."""
 
 import re
 
@@ -13,6 +13,51 @@ BINDINGS = {
     "ql": "Hl", "Xk": "ll", "YBc": "$Gc", "x_": "QZ",
 }
 _SYMBOL = re.compile(r"(?<![\w$.])(?:" + "|".join(map(re.escape, BINDINGS)) + r")(?![\w$])")
+
+V2352_GREETING = 'function jqd(){var a=bk().runtimeEnvironment.userCohort==="google",b=uK()?.homeGreetingMark'
+# 2.35.2 renames renderer bindings. Translate only ModelDesk's templates and
+# witnesses, then require exact matches in the unmodified host.
+V2352_SYMBOLS = {
+    "iqd": "jqd", "hqd": "iqd", "Lqd": "Mqd", "Vqd": "Wqd", "Yqd": "Zqd", "Zqd": "$qd",
+    "KVc": "LVc", "VWc": "WWc", "jj": "kj", "Hpd": "Ipd", "Wgd": "Xgd",
+    "rwd": "swd", "owd": "pwd", "ymd": "zmd", "zmd": "Amd", "omd": "pmd", "umd": "vmd", "vmd": "wmd",
+    "WXc": "XXc", "XXc": "YXc",
+    "hz": "gz", "Ng": "Og", "zd": "Ad", "ahc": "bhc", "bhc": "chc",
+    "wl": "vl", "vl": "ul", "nl": "jl", "aC": "$B", "zBb": "ABb", "WD": "XD",
+    "bE": "cE", "cE": "dE", "H6a": "I6a", "Rl": "Ql", "ll": "hl", "Hl": "Gl",
+    "$Gc": "aHc", "WGc": "XGc", "YGc": "ZGc", "Hg": "Ig",
+}
+V236_MOUNT = 'function Ixd({overWallpaper:a=!1,className:b}={}){'
+V236_GREETING = V236_MOUNT + 'var c=lk().runtimeEnvironment.userCohort==="google",d=jM()?.homeGreetingMark'
+V236_SYMBOLS = {
+    "E": "F", "hz": "Vn", "iqd": "Ixd", "hqd": "Hxd", "KVc": "$Mb", "VWc": "x1c",
+    "NX": "tY", "Lqd": "myd", "jj": "wj", "NL": "GN", "omd": "Gsd",
+    "ymd": "Vtd", "zmd": "Wtd", "umd": "Rtd", "vmd": "Std",
+    "Hpd": "exd", "rwd": "hEd", "D4": "y4", "XXc": "A2c", "WXc": "z2c", "owd": "eEd",
+    "Wgd": "Qmd", "Vqd": "wyd", "Yqd": "zyd", "Zqd": "Ayd",
+    "xea": "yea", "Ng": "Vg", "zea": "Aea", "ada": "cda", "bhc": "Hvc", "ahc": "Gvc",
+    "wl": "Cl", "UJ": "JL", "TJ": "IL", "vl": "Bl", "nl": "xl", "Lqa": "sra", "Kqa": "rra",
+    "aC": "ND", "nm": "Wo", "zBb": "cPb", "WD": "NF", "hS": "GR", "bE": "SF", "cE": "TF",
+    "H6a": "I$a", "Rl": "xo", "ll": "vl", "Hl": "no", "ud": "vd", "jf": "pf", "kf": "qf",
+    "$Gc": "rNc", "xU": "DV", "d0": "y0", "WGc": "nNc", "YGc": "pNc",
+    "QZ": "NP", "yK": "nM", "xK": "mM", "Hg": "Pg", "$X": "TP",
+}
+
+
+def symbol_pattern(bindings):
+    return re.compile(r"(?:(?<![\w$.])|(?<=\.\.\.))(?:" + "|".join(map(re.escape, bindings)) + r")(?![\w$])")
+
+
+_V2352_SYMBOL = symbol_pattern(V2352_SYMBOLS)
+_V236_SYMBOL = symbol_pattern(V236_SYMBOLS)
+
+
+def host_symbols(text: str, host_code: str) -> str:
+    if host_code.count(V236_GREETING) == 1:
+        return _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
+    if host_code.count(V2352_GREETING) == 1:
+        return _V2352_SYMBOL.sub(lambda match: V2352_SYMBOLS[match.group()], text)
+    return text
 
 _CONTRACTS = {
     "React and portals": (
@@ -63,6 +108,17 @@ _CONTRACTS = {
     ),
 }
 
+_V236_WITNESSES = {
+    'var Ng={selector:function(a){var b=new Map;for(var c of a?.backgroundTasks??[]){var d=c.taskSnapshot,f=xea(d);':
+        'function Cea(a){var b=new Map;for(var c of a?.backgroundTasks??[]){var d=c.taskSnapshot,f=xea(d);',
+    'return[...c,...a]},equalityFn:zd}':
+        'return[...c,...a]}var Ng={selector:Cea,equalityFn:zd}',
+    'retrieveUserQuotaSummary?.(D)?.then(F=>{p(F.response?.groups||[])':
+        'let {response:g}=f(await d(a(c)));return{groups:g?.groups??[],description:g?.description,isInitialized:!0}',
+    'case "fileView":if(typeof u.uri!=="string"||!u.uri||!YGc(u.keepOpen)||!YGc(u.background))return!1;v=q(u.targetConversationId);':
+        'case "fileView":if(typeof t.uri!=="string"||!t.uri||!YGc(t.keepOpen)||!YGc(t.background))return!1;v=q(t.targetConversationId);',
+}
+
 
 def runtime235(source: str) -> str:
     """Bind ModelDesk's own JS identifiers to the 2.35 lexical scope."""
@@ -70,8 +126,10 @@ def runtime235(source: str) -> str:
 
 
 def bind_runtime(source: str, host_code: str) -> str:
+    overrides = _V236_WITNESSES if host_code.count(V236_GREETING) == 1 else {}
     for group, witnesses in _CONTRACTS.items():
         for witness in witnesses:
+            witness = host_symbols(overrides.get(witness, witness), host_code)
             if host_code.count(witness) != 1:
                 raise ValueError(f"宿主数据接口已变化（{group}）：{witness[:75]}")
-    return runtime235(source)
+    return host_symbols(runtime235(source), host_code)

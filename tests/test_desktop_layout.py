@@ -160,28 +160,34 @@ class DesktopLayoutTests(unittest.TestCase):
             BUILD["build"](SOURCE, out, desktop=desktop_layout)
             with zipfile.ZipFile(out) as web:
                 main = web.read("main.js").decode()
+                modern = desktop_layout.modern_layout(main)
+                current = main.count(desktop_layout.V236_GREETING) == 1
+                def host(text):
+                    return desktop_layout.host_symbols(text, main)
                 tags = Tags(web.read("index.html").decode()).tags
                 entries = [tag for name, tag in tags if name == "script" and tag.get("src") == "/main.js"]
                 digest = base64.b64encode(hashlib.sha384(main.encode()).digest()).decode()
                 self.assertEqual([entry["integrity"] for entry in entries], ["sha384-" + digest])
-                self.assertEqual(main.count('E.createElement(ModelDeskNativeSurface,{mode:"home"})'), 2)
+                self.assertEqual(main.count(host('E.createElement(ModelDeskNativeSurface,{mode:"home"})')), 2)
                 self.assertEqual(main.count('key:a,mode:"chat",conversationId:a'), 1)
                 self.assertEqual(main.count('"data-md-usage":""'), 1)
                 self.assertIn('view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench"', main)
                 self.assertIn('mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint)', main)
-                modern = desktop_layout.modern_layout(main)
-                visible, breakpoint = ('B', 'C') if modern else ('C', 'B')
-                self.assertIn(f'H={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
-                self.assertIn('.mounted&&modelDeskPlaceOverview(mdDock,E.createElement(', main)
-                toggle = 'O=q===!0,P=b==="dropdown"?F:n==="small"?D:O' if modern else 'R=q===!0,O=b==="dropdown"?G:n==="small"?D:R'
+                reserve, visible, breakpoint = ('J', 'C', 'D') if current else ('H', 'B', 'C') if modern else ('H', 'C', 'B')
+                self.assertIn(f'{reserve}={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
+                self.assertIn(host('.mounted&&modelDeskPlaceOverview(mdDock,E.createElement('), main)
+                toggle = ('O=q===!0,P=b==="dropdown"?E:n==="small"?D:O' if current else
+                          'O=q===!0,P=b==="dropdown"?F:n==="small"?D:O' if modern else
+                          'R=q===!0,O=b==="dropdown"?G:n==="small"?D:R')
                 self.assertIn(toggle, main)
                 expected_thought = 'source:a,step:$X(c),markdown:g,animate:m' if modern else 'source:q,step:KY(c),markdown:g,animate:t&&m'
-                self.assertIn('E.createElement(ModelDeskInlineThought,{'+expected_thought+'})', main)
+                self.assertIn(host('E.createElement(ModelDeskInlineThought,{'+expected_thought+'})'), main)
                 self.assertNotIn('b.payload.overviewPanelOpen&&(a.overviewPanelOpen=', main)
                 self.assertIn('label:window.ModelDeskLocale.chrome("Review"),detail:', main)
                 self.assertIn('sectionId:"backgroundTasks",title:window.ModelDeskLocale.chrome("Background Tasks")', main)
-                self.assertIn('{"data-md-reply-card":""},E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"}', main)
-                boundary = 'isLatest:a.isLatest&&xa}))),pa(ba)' if modern else 'isLatest:a.isLatest&&ua}))),Da(pa)'
+                self.assertIn(host('{"data-md-reply-card":""},E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"}'), main)
+                boundary = ('isLatest:a.isLatest&&ta}))),wa(oa)' if current else
+                            'isLatest:a.isLatest&&xa}))),pa(ba)' if modern else 'isLatest:a.isLatest&&ua}))),Da(pa)')
                 self.assertIn(boundary, main)
                 addon = next(attrs["src"] for tag, attrs in tags if tag == 'script'
                              and attrs.get("src", "").startswith("/modeldesk-host/"))

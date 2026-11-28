@@ -169,6 +169,18 @@ class DesktopTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["api_key_mask"], "")
         self.assertEqual(status["preset"], "gpt-6-luna")
 
+    async def test_desktop_codex_access_persists_and_can_be_disabled(self):
+        self.assertIsNot((await self.app.call("snapshot", {}))["prefs"].get("codex_full_access"), True)
+        for args in ({}, {"enabled": 1}, {"enabled": True, "patch": {}}):
+            with self.assertRaises(HUDInputError):
+                await self.app.call("app_set_codex_access", args)
+        self.assertEqual(await self.app.call("app_set_codex_access", {"enabled": True}), {"enabled": True})
+        restarted = DesktopHUD(home=self.home)
+        self.addCleanup(restarted.thoughts.pool.shutdown)
+        self.assertIs((await restarted.call("snapshot", {}))["prefs"]["codex_full_access"], True)
+        self.assertEqual(await restarted.call("app_set_codex_access", {"enabled": False}), {"enabled": False})
+        self.assertIs((await self.app.call("snapshot", {}))["prefs"]["codex_full_access"], False)
+
     async def test_auto_translation_waits_for_key_then_schedules_once(self):
         sid = {"conversation_id": A}
         await self.app.call("app_save_prefs", {"patch": {"thought_auto_translate": True}})

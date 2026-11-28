@@ -83,22 +83,28 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'modeldesk-overview-'));
 try {
   const providerCommand = `from pathlib import Path
 import io, json, os, runpy, zipfile
-from scripts.desktop_layout import modern_layout, workshop_overview
+from scripts.desktop_layout import V236_GREETING, host_symbols, integrate, modern_layout
 build=runpy.run_path('scripts/build-host-bundle.py')
 paths=[Path(os.environ.get('MODELDESK_TEST_HOST', build['DEFAULT_SOURCE'])),
        build['INSTALLED_DESKTOP_SOURCE'], Path.home()/'Applications/ModelDesk.app/Contents/Resources/bin/language_server']
 factories={}
 for path in dict.fromkeys(paths):
     if path.is_file():
-        raw=zipfile.ZipFile(io.BytesIO(build['original_bundle'](path))).read('main.js').decode()
-        modern=modern_layout(raw)
-        if modern in factories:
+        with zipfile.ZipFile(io.BytesIO(build['original_bundle'](path))) as web:
+            source=web.read('main.js')
+        raw=source.decode()
+        if V236_GREETING in raw:
+            provider, context, pref, end='C2c','y4','w2c','D2c'
+        elif modern_layout(raw):
+            provider, context, pref, end=(host_symbols(n,raw) for n in ('ZXc','D4','TXc','$Xc'))
+        else:
+            provider, context, pref, end='hDc','S2','bDc','iDc'
+        if provider in factories:
             continue
-        provider, context, pref, end=('ZXc','D4','TXc','$Xc') if modern else ('hDc','S2','bDc','iDc')
-        code=workshop_overview(raw)
+        code=integrate(source,Path('ui/host')).decode()
         start=code.index('function '+provider+'({cascadeId:')
         body=code[start:code.index(';const '+end+'=',start)]
-        factories[modern]='('+pref+')=>{const '+context+'={Provider:{}};'+body+';return '+provider+';}'
+        factories[provider]='('+pref+')=>{const '+context+'={Provider:{}};'+body+';return '+provider+';}'
 if not factories:
     raise RuntimeError('需要原版宿主资源才能验证原生切换')
 print(json.dumps(list(factories.values())))`;
@@ -112,7 +118,7 @@ print(json.dumps(list(factories.values())))`;
       .md-native-scene{height:180px}</style>
     <main data-md-chat-shell><div data-testid="conversation-view"><textarea></textarea></div>
       <section data-md-surface="chat"><div data-md-overview-for="farm"></div><div class="md-native-panels"><div class="md-native-scene"></div></div></section></main>
-    <script>const E={createContext:()=>null},zy={createPortal:(node,to)=>to.appendChild(node)};</script>
+    <script>const E={createContext:()=>null},F=E,zy={createPortal:(node,to)=>to.appendChild(node)};</script>
     <script src="${url('native-slots.js')}"></script><output></output>
     <script>const providers=[${factories.join(',')}];</script>
     <script>onload=()=>{try{document.querySelector('output').textContent=(${checkLayout.toString()})()+providers.reduce((count,factory)=>count+(${checkProvider.toString()})(factory),0);}catch(e){document.querySelector('output').textContent=e.message}}</script>`);

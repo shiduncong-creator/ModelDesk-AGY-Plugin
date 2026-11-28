@@ -32,6 +32,10 @@ async function exercise() {
     if (method === 'app_list_files') return {files:[file],total:1,editors:['Zed']};
     if (method === 'app_file_action') return file;
     if (method === 'app_save_prefs') return {prefs:args.patch};
+    if (method === 'app_set_codex_access') {
+      snapshot.prefs.codex_full_access = args.enabled;
+      return {enabled:args.enabled};
+    }
     throw Error(method);
   };
   const sizeControl = document.createElement('button'); sizeControl.textContent = '放大工坊';
@@ -86,6 +90,22 @@ async function exercise() {
   check('central host desk opens the team lead',visibleDialog()?.getAttribute('aria-label') === '吉米奈 · 主控台');
   click(visibleDialog(),'关闭');
   click(frame,'Codex ·'); check('station opens and hides unrelated tasks',visibleDialog().textContent.includes('样本验收') && !visibleDialog().textContent.includes('别的会话'));
+  const access = $('[role="switch"][aria-label="默认完全访问"]');
+  check('Codex access opens in sandbox mode without saving', access?.getAttribute('aria-checked') === 'false' &&
+    access.textContent === '关闭' && !calls.some(row => row.method === 'app_set_codex_access'));
+  access.focus();
+  check('access switch can be focused from the keyboard', document.activeElement === access);
+  access.click(); await tick();
+  check('turning on explicitly saves full access', calls.at(-1).method === 'app_set_codex_access' &&
+    calls.at(-1).args.enabled && access.getAttribute('aria-checked') === 'true' && access.textContent === '开启');
+  click(visibleDialog(),'关闭');
+  ui.update(snapshot);
+  click(frame,'Codex ·');
+  const saved = $('[role="switch"][aria-label="默认完全访问"]');
+  check('reopening the Codex desk shows the stored access mode', saved.getAttribute('aria-checked') === 'true');
+  saved.click(); await tick();
+  check('turning off restores the sandbox mode', calls.at(-1).args.enabled === false &&
+    saved.getAttribute('aria-checked') === 'false');
   click(visibleDialog(),'样本验收'); await tick();
   check('task logs include true conversation',calls.at(-1).args.conversation_id === 'chat' && visibleDialog().textContent.includes('真实结构的日志'));
   click(visibleDialog(),'独立验收');
@@ -93,7 +113,9 @@ async function exercise() {
   click(visibleDialog(),'确认通过'); await tick();
   check('one independent acceptance',calls.filter(r=>r.method==='app_task_action'&&r.args.action==='accept').length===1);
   click(visibleDialog(),'关闭');
-  click(frame,'Qoder CN ·'); click(visibleDialog(),'工位配置与换装');
+  click(frame,'Qoder CN ·');
+  check('Codex access does not appear in the Qoder desk', !$('[role="switch"][aria-label="默认完全访问"]'));
+  click(visibleDialog(),'工位配置与换装');
   check('all eleven original appearances',visibleDialog().querySelector('select[name=sprite]').options.length === 11);
   click(visibleDialog(),'取消'); await tick();
   click(frame,'场景设置'); check('real weather controls',!$('#scene-tools').hidden && !!$('[data-office-weather=rain]'));

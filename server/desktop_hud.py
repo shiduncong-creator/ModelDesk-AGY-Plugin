@@ -23,6 +23,7 @@ METHODS = {
     "app_retry_thought": {"conversation_id", "step_hash"},
     "app_provider_status": {"preset"},
     "app_save_prefs": {"patch", "key_preset", "api_key", "remove_key"},
+    "app_set_codex_access": {"enabled"},
     "app_test_api": {"preset"},
     "app_get_task_logs": {"conversation_id", "task_id", "limit", "before", "include_diff"},
     "app_task_action": {"conversation_id", "task_id", "action", "confirmed", "conflict_token", "prompt"},
@@ -63,7 +64,9 @@ def public_prefs(stored):
     result = {}
     for key, value in stored.items():
         try:
-            if key == "translation_ollama":
+            if key == "codex_full_access" and type(value) is bool:
+                result[key] = value
+            elif key == "translation_ollama":
                 result[key] = preference_patch({"translation": value})["translation"]
             else:
                 result.update(preference_patch({key: value}))
@@ -230,6 +233,12 @@ class DesktopHUD:
                 return await asyncio.to_thread(self.snapshot, sid)
         if method == "app_provider_status":
             return await asyncio.to_thread(self.provider_status, args.get("preset"))
+        if method == "app_set_codex_access":
+            enabled = args.get("enabled")
+            if type(enabled) is not bool:
+                raise HUDInputError("Codex 完全访问设置需要布尔值")
+            await asyncio.to_thread(self.store.save_prefs, {"codex_full_access": enabled})
+            return {"enabled": enabled}
         if method == "app_save_prefs":
             reply = await self.original_tool(method, args)
             reply["prefs"] = public_prefs(reply["prefs"])

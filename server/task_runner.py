@@ -427,6 +427,9 @@ def work(runner, task_id, attempt):
         if row["stop_reason"] == "paused":
             runner.interrupt(folder, row, "paused")
             return
+        # Read the desktop preference again for each attempt, including resumes.
+        if row["engine"] == "codex":
+            row["codex_full_access"] = row["write"] and runner.store.prefs().get("codex_full_access") is True
         updated(row, status="running", worker_pid=os.getpid(), worker_identity=pid_identity(os.getpid()),
                 last_heartbeat_at=time.time(), started_at=time.time())
         runner.persist(folder, row)

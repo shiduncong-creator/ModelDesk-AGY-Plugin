@@ -159,6 +159,7 @@
     }
     function renderOffice() {
       const all = currentTasks(), prefs = state.prefs || {}, adapters = state.adapters || [];
+      deskActivity?.refreshAccess?.();
       const desks = prefs.office_desks || defaultDesks;
       const activity = nativeActivity(), rows = hostRows(activity);
       const leadState = activity?.lead?.state || (sid() && state.session?.status === 'running' ? 'running' :
@@ -220,6 +221,34 @@
       actions.append(button('场景与天气', () => { if (!tools.hidden) tools.hidden = true; showScene(); }));
       const children = [actions];
       if (adapter) children.push(node('p', [adapter.detail, adapter.version].filter(Boolean).join(' · ')));
+      let refreshAccess;
+      if (engine === 'codex') {
+        const access = node('section', undefined, 'mdw-codex-access');
+        const setting = node('strong', '默认完全访问');
+        const hint = node('p', '开启后可访问项目外的文件。设置从下次启动生效，只读派单始终只读。');
+        const label = node('span');
+        const toggle = button('', async () => {
+          const answer = await call('app_set_codex_access', { enabled: state.prefs?.codex_full_access !== true });
+          if (!alive) return;
+          state = { ...state, prefs: { ...state.prefs, codex_full_access: answer.enabled } };
+          deskActivity?.refreshAccess?.();
+          onChange?.();
+        });
+        toggle.className = 'mdw-codex-switch';
+        toggle.setAttribute('role', 'switch');
+        toggle.setAttribute('aria-label', '默认完全访问');
+        const track = node('span', undefined, 'mdw-switch-track');
+        track.setAttribute('aria-hidden', 'true');
+        toggle.append(track, label);
+        refreshAccess = () => {
+          const enabled = state.prefs?.codex_full_access === true;
+          toggle.setAttribute('aria-checked', String(enabled));
+          label.textContent = enabled ? '开启' : '关闭';
+        };
+        refreshAccess();
+        access.append(setting, toggle, hint);
+        children.push(access);
+      }
       children.push(...tasks.map(task => button([task.title || task.id, !sid() && basename(task.cwd), statuses[task.status] || task.status]
         .filter(Boolean).join(' · '), () => openTask(task))));
       const nativeRows = hostRows(nativeActivity());
@@ -228,7 +257,7 @@
       const empty = node('p', '当前没有分配给这个工位的任务。');
       children.push(empty);
       show(engine === 'antigravity' ? '吉米奈 · 主控台' : (engineNames[engine] || engine) + ' · 工位', children);
-      deskActivity = {panel,engine,empty,local:tasks.length > 0};
+      deskActivity = {panel,engine,empty,local:tasks.length > 0,refreshAccess};
       refreshDeskActivity(nativeRows);
     }
     async function openTask(task, before) {

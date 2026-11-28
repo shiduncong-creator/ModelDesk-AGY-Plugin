@@ -92,7 +92,7 @@ def configure_host(app, version):
     native = "    electron_1.contextBridge.exposeInMainWorld('electronNative', electronNativeAPI);"
     replace_once(app / "dist/preload.js", native, native + """
     if (process.isMainFrame) {
-        const gestures = new Set(['app_save_prefs','app_test_api','app_retry_thought','app_task_action','app_file_action','app_translate']);
+        const gestures = new Set(['app_save_prefs','app_set_codex_access','app_test_api','app_retry_thought','app_task_action','app_file_action','app_translate']);
         electron_1.contextBridge.exposeInMainWorld('modelDeskHUD', {
             call: (method, args) => {
                 // Only explicit interaction may write preferences, operate on a file or run a task.

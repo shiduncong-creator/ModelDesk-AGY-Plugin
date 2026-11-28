@@ -8,7 +8,7 @@ const { isLocalHubTopFrame } = require('./utils');
 const { getActiveLsBaseUrl } = require('./authBootstrap');
 
 const methods = new Set(['snapshot', 'app_context_usage', 'app_thoughts', 'app_retry_thought',
-    'app_provider_status', 'app_save_prefs', 'app_test_api', 'app_get_task_logs',
+    'app_provider_status', 'app_save_prefs', 'app_set_codex_access', 'app_test_api', 'app_get_task_logs',
     'app_task_action', 'app_list_files', 'app_file_action', 'app_translate']);
 const taskMethods = new Set(['app_task_action', 'app_get_task_logs']);
 const pending = new Map();

@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 
 if __package__:
+    from .desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, bind_runtime, host_symbols
     from .desktop_thoughts import integrate_thoughts
 else:
+    from desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, bind_runtime, host_symbols
     from desktop_thoughts import integrate_thoughts
 
 
@@ -28,18 +30,21 @@ def modern_layout(code):
     signatures = [
         'function wid(){var a=Nj().runtimeEnvironment.userCohort==="google",b=CJ()?.homeGreetingMark',
         'function iqd(){var a=Zj().runtimeEnvironment.userCohort==="google",b=uK()?.homeGreetingMark',
+        V2352_GREETING,
+        V236_GREETING,
     ]
     found = [index for index, signature in enumerate(signatures) if code.count(signature) == 1]
     if len(found) != 1:
         raise ValueError("无法识别 Antigravity 桌面布局，需要核对新版宿主挂载点")
-    return found[0] == 1
+    return found[0] != 0
 
 
-def localized_host(code, modern):
+def localized_host(code, modern, replace_one, *, current=False):
     home = "hqd" if modern else "vid"
-    greeting = f'b={home}(c,f);'
+    value, args = ("d", "f,h") if current else ("b", "c,f")
+    greeting = f'{value}={home}({args});'
     node = 'return E.createElement("div",{"data-testid":"home-greeting"'
-    code = replace_one(code, greeting + node, greeting + 'b=window.ModelDeskChineseGreeting.home(b)??b;'
+    code = replace_one(code, greeting + node, greeting + f'{value}=window.ModelDeskChineseGreeting.home({value})??{value};'
                        + node.replace("home-greeting", "modeldesk-home-welcome"))
     # Localize display text while preserving the transcript and reply actions.
     formatter, value = ("KVc", "a") if modern else ("dTc", "b")
@@ -51,6 +56,8 @@ def localized_host(code, modern):
     value = 'y' if modern else 'x'
     code = replace_one(code, items, items.replace('items:'+value, f'items:modelDeskGreetingItems({value})'))
     row, editing, title, ref = ("NX", "fd", "gd", "Ab") if modern else ("xY", "xc", "Nb", "ac")
+    if current:
+        editing, title, ref = "ed", "Bd", "tb"
     field = f'E.createElement({row},{{isEditing:{editing},editValue:{title},inputRef:{ref}'
     code = replace_one(code, field, field.replace('editValue:'+title, f'editValue:{editing}?{title}:window.ModelDeskLocale.conversationTitle({title})'))
     suggest = 'Lqd' if modern else 'Yid'
@@ -68,14 +75,18 @@ def localized_host(code, modern):
     settings = 'E.createElement("div",{className:d},E.createElement("div",{className:'+class_names+'(h?"p-4":"p-6"'
     code = replace_one(code, settings, settings.replace('{className:d}', '{"data-md-settings":"",className:d}'))
     project = 'O' if modern else 'R'
+    if current:
+        project = 'w'
     project_row = f'key:{project}.uri,text:{project}.name,onClick:'
+    project_menu = 'text:b??"Project",' + ('veIndex:ihc("project"),' if current else '')
+    automation_name = '`this ${' + ('z' if current else 'A') + '.lowercase}`'
     for old, new in (
         (project_row, project_row.replace('onClick:', 'className:"md-user-label",onClick:')),
-        ('text:b??"Project",onClick:', 'text:b??"Project",className:"md-user-label",onClick:'),
+        (project_menu + 'onClick:', project_menu + 'className:"md-user-label",onClick:'),
         ('spanClassName:"text-xl font-medium truncate",onDoubleClickSpan:N',
          'spanClassName:"md-user-label text-xl font-medium truncate",onDoubleClickSpan:N'),
-        ('E.createElement("strong",null,H||`this ${A.lowercase}`)',
-         'E.createElement("strong",{"data-md-verbatim":H?"":void 0},H||`this ${A.lowercase}`)'),
+        ('E.createElement("strong",null,H||' + automation_name + ')',
+         'E.createElement("strong",{"data-md-verbatim":H?"":void 0},H||' + automation_name + ')'),
     ):
         code = replace_one(code, old, new)
     # These virtual sidebar rows also render user-supplied conversation/project titles.
@@ -84,20 +95,21 @@ def localized_host(code, modern):
     code = replace_one(code, empty_labels, 'label:window.ModelDeskLocale.chrome('+empty_labels[len("label:"):]+')')
     archived = 'jb=H?`${gb} (Archived)`:gb,Yb=NL()' if modern else 'Ia=y?`${Pa} (Archived)`:Pa,Va=fL()'
     title = 'gb' if modern else 'Pa'
+    if current:
+        archived, title = 'ob=H?`${kb} (Archived)`:kb,Qb=NL()', 'kb'
     translated = f'window.ModelDeskLocale.chrome({title})'
     code = replace_one(code, archived, archived.replace(title, translated).replace(" (Archived)", "（已归档）"))
     return code
 
 
-def workshop_overview(code, modern=None):
-    if modern is None:
-        modern = modern_layout(code)
+def workshop_overview(code, modern, replace_one, symbols, *, current=False):
     # The native "has content" probe opens Overview as soon as a task appears.
     # The workshop owns the default space; the title-bar button and keyboard
     # shortcut still update the shared per-conversation open state.
     state, toggle = ('O', 'r') if modern else ('R', 't')
-    code = replace_one(code, state+'=I&&q===!0||q!==!1&&(M||J)', state+'=q===!0')
-    code = replace_one(code, f'{state}?(v(void 0),(M||q===!0)&&{toggle}(!1)):(M||I)&&{toggle}(!0)',
+    allowed, hovered = ('J', 'I') if current else ('I', 'J')
+    code = replace_one(code, f'{state}={allowed}&&q===!0||q!==!1&&(M||{hovered})', state+'=q===!0')
+    code = replace_one(code, f'{state}?(v(void 0),(M||q===!0)&&{toggle}(!1)):(M||{allowed})&&{toggle}(!0)',
                        f'{state}?(v(void 0),{toggle}(!1)):{toggle}(!0)')
     # Discard the old restored Overview flag at hydration, leaving the rest of
     # the pane/session restore path and any manual clicks in this window intact.
@@ -108,13 +120,14 @@ def workshop_overview(code, modern=None):
     def chrome(text):
         return 'window.ModelDeskLocale.chrome(' + json.dumps(text) + ')'
 
-    start = code.index('function ' + ('ymd' if modern else 'Sed') + '({cascadeId:a,panelScope:b,onOpened:c})')
-    end = code.index(';function ' + ('zmd' if modern else 'Ted') + '()', start)
+    signature = ',layout:d="single",elevated:f=!1' if current else ''
+    start = code.index(symbols('function ' + ('ymd' if modern else 'Sed') + '({cascadeId:a,panelScope:b,onOpened:c' + signature + '})'))
+    end = code.index(symbols(';function ' + ('zmd' if modern else 'Ted') + '()'), start)
     rows = code[start:end]
     for text in ('Overview', 'Review', 'Files', 'Terminal', 'Plugins'):
         rows = replace_one(rows, 'label:' + json.dumps(text), 'label:' + chrome(text))
     code = code[:start] + rows + code[end:]
-    breakpoint = 'C' if modern else 'B'
+    breakpoint = 'D' if current else 'C' if modern else 'B'
     aria = f'"aria-label":{breakpoint}==="small"?"Overview":void 0'
     code = replace_one(code, aria, aria.replace('"Overview"', chrome('Overview')))
     for name, title in [('subagents', 'Subagents'), ('sideQuestions', 'Side Questions'), ('backgroundTasks', 'Background Tasks'),
@@ -125,11 +138,11 @@ def workshop_overview(code, modern=None):
     component = 'omd' if modern else 'Ied'
     section = f'kind:"client",...b,Component:{component}[b.id]'
     code = replace_one(code, section, section.replace('Component:', 'title:window.ModelDeskLocale.chrome(b.title),Component:'))
-    for condition in ('w', 'n'):
+    for condition in (('z', 'r') if current else ('w', 'n')):
         branch = condition + '?"See less":"See all"'
         code = replace_one(code, branch, 'window.ModelDeskLocale.chrome(' + branch + ')')
-    start = code.index('function ' + ('umd' if modern else 'Oed') + '({enabledSections:')
-    end = code.index(';function ' + ('vmd' if modern else 'Ped') + '(', start)
+    start = code.index(symbols('function ' + ('umd' if modern else 'Oed') + '({enabledSections:'))
+    end = code.index(symbols(';function ' + ('vmd' if modern else 'Ped') + '('), start)
     if '"Customize Sections"' not in code[start:end]:
         raise ValueError("缺少原生概览分区设置标签")
     settings = code[start:end].replace('"Customize Sections"', chrome('Customize Sections'))
@@ -144,8 +157,9 @@ def workshop_overview(code, modern=None):
                        localized.replace('COUNT', count).replace('HAS', has_subagents))
     code = replace_one(code, '`${d} ${d>1?"subagents":"subagent"} blocked`', '`${d} 个子代理受阻`')
     code = replace_one(code, 'A.push(`${d} blocked`)', 'A.push(`${d} 项受阻`)')
-    code = replace_one(code, 'A=q?"Action required":v===K.CascadeRunStatus.CANCELING?"Canceling":u?"Working":w?`${A} task${A===1?"":"s"} running`:x?"Unread":null',
-                       'A=q?"需要处理":v===K.CascadeRunStatus.CANCELING?"正在取消":u?"处理中":w?`${A} 个后台任务正在运行`:x?"未读":null')
+    working = 't' if current else 'u'
+    code = replace_one(code, 'A=q?"Action required":v===K.CascadeRunStatus.CANCELING?"Canceling":'+working+'?"Working":w?`${A} task${A===1?"":"s"} running`:x?"Unread":null',
+                       'A=q?"需要处理":v===K.CascadeRunStatus.CANCELING?"正在取消":'+working+'?"处理中":w?`${A} 个后台任务正在运行`:x?"未读":null')
     code = replace_one(code, '(c?"Compacting":b??"Working")', '(c?"正在压缩上下文":b??"处理中")')
     return code
 
@@ -153,71 +167,89 @@ def workshop_overview(code, modern=None):
 def integrate(source, assets):
     host = source.decode("utf-8")
     modern = modern_layout(host)
+    current = host.count(V236_GREETING) == 1
+
+    def symbols(text):
+        return host_symbols(text, host)
+
+    def patch(code, old, new):
+        return replace_one(code, symbols(old), symbols(new))
+
     greeting_component = 'iqd' if modern else 'wid'
-    mounting_point = f'function {greeting_component}(){{'
+    mounting_point = V236_MOUNT if current else f'function {greeting_component}(){{'
     slots = (assets / "native-activity.js").read_text() + "\n" + (assets / "native-slots.js").read_text()
     thoughts = (assets / "inline-thoughts.js").read_text()
     if modern:
-        if __package__:
-            from .desktop_runtime235 import bind_runtime
-        else:
-            from desktop_runtime235 import bind_runtime
         slots = bind_runtime(slots, host)
         thoughts = bind_runtime(thoughts, host)
-    code = localized_host(host, modern)
-    code = integrate_thoughts(code, modern, replace_one)
-    code = workshop_overview(code, modern)
+    code = localized_host(host, modern, patch, current=current)
+    code = integrate_thoughts(code, modern, patch, current=current)
+    code = workshop_overview(code, modern, patch, symbols, current=current)
 
     # Give the standard reply and its native toolbar one frame. The quotable
     # reply, toolbar handlers and following turn markers keep their own nodes.
     reply = 'E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"},'
-    code = replace_one(code, reply, 'E.createElement("div",{"data-md-reply-card":""},' + reply)
+    code = patch(code, reply, 'E.createElement("div",{"data-md-reply-card":""},' + reply)
     actions_end = ('isLatest:a.isLatest&&xa})),pa(ba),a.isLatest&&' if modern else
                    'isLatest:a.isLatest&&ua})),Da(pa),a.isLatest&&')
-    code = replace_one(code, actions_end, actions_end.replace('})),', '}))),', 1))
+    if current:
+        actions_end = 'isLatest:a.isLatest&&ta})),wa(oa),a.isLatest&&'
+    code = patch(code, actions_end, actions_end.replace('})),', '}))),', 1))
 
+    mounting_point = symbols(mounting_point)
     code = replace_one(code, mounting_point, thoughts + "\n" + slots + "\n" + mounting_point)
     home = f'E.createElement({greeting_component},null)'
-    code = replace_one(code, home, f'E.createElement(E.Fragment,null,{home},E.createElement(ModelDeskNativeSurface,{{mode:"home"}}))')
-    mobile = '["data-sidebar-scroll-container"]:"true",className:`flex-1 min-h-0 overflow-y-auto flex flex-col relative ${c?"pb-1":"pb-2"}`}'
-    code = replace_one(code, mobile, mobile + ',E.createElement(ModelDeskNativeSurface,{mode:"home"})')
+    if current:
+        home = f'E.createElement({greeting_component},{{overWallpaper:a,className:a&&\n!m?"mt-auto":void 0}})'
+    code = patch(code, home, f'E.createElement(E.Fragment,null,{home},E.createElement(ModelDeskNativeSurface,{{mode:"home"}}))')
+    compact = 'f' if current else 'c'
+    mobile = '["data-sidebar-scroll-container"]:"true",className:`flex-1 min-h-0 overflow-y-auto flex flex-col relative ${'+compact+'?"pb-1":"pb-2"}`}'
+    code = patch(code, mobile, mobile + ',E.createElement(ModelDeskNativeSurface,{mode:"home"})')
 
     # Keep the native scroll viewport and composer inside their own column.
     start = 'return E.createElement("div",{ref:f,tabIndex:-1,onKeyDown:b,className:Yi("w-full flex h-full min-h-0 flex-col items-center relative outline-none"'
     if modern:
         start = start.replace("className:Yi(", "className:jj(")
-    code = replace_one(code, start, 'return E.createElement("div",{"data-md-chat-shell":a??""},' + start.removeprefix("return "))
+    code = patch(code, start, 'return E.createElement("div",{"data-md-chat-shell":a??""},' + start.removeprefix("return "))
     end = '!m&&E.createElement(Xhd,{convoViewContainerRef:f,cascadeId:a??"conversation"}))'
     if modern:
         end = end.replace("!m&&", "!n&&").replace("Xhd", "Hpd")
-    code = replace_one(code, end, end + ',E.createElement(ModelDeskNativeSurface,{key:a,mode:"chat",conversationId:a}))')
+    code = patch(code, end, end + ',E.createElement(ModelDeskNativeSurface,{key:a,mode:"chat",conversationId:a}))')
 
     # Keep Overview in its host React tree while docking the nonmodal variants
     # above the workshop. Sessions without a workshop keep the native placement.
     host_component, context = ('rwd', 'D4') if modern else ('uod', 'S2')
     overview = f"function {host_component}({{children:a}}){{var b=(0,E.useContext)({context}),c=b?.cascadeId,"
-    code = replace_one(code, overview, overview +
+    code = patch(code, overview, overview +
                        "[mdSlot,setMdSlot]=E.useState(null),"
                        "mdOwner=E.useMemo(()=>({id:c,attach:setMdSlot}),[c]),"
                        "mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint),")
     visible, breakpoint = ('B', 'C') if modern else ('C', 'B')
     reserve = f'H={visible}&&{breakpoint}==="medium",I={visible}&&{breakpoint}===\n"large",J=b?.measuredFor===c'
-    code = replace_one(code, reserve, reserve.replace(f'{visible}&&', f'{visible}&&!mdDock&&').replace('\n', ''))
+    if current:
+        visible, breakpoint = 'C', 'D'
+        reserve = 'J=C&&D==="medium",I=C&&D==="large",L=b?.measuredFor===c'
+    code = patch(code, reserve, reserve.replace(f'{visible}&&', f'{visible}&&!mdDock&&').replace('\n', ''))
     outer, inner = ('XXc', 'WXc') if modern else ('fDc', 'eDc')
     content = f"E.createElement({outer}.Provider,{{value:{visible}}},E.createElement({inner}.Provider,{{value:d}},a))"
-    code = replace_one(code, content, "E.createElement(ModelDeskOverviewDock.Provider,{value:mdOwner}," + content + ")")
+    code = patch(code, content, "E.createElement(ModelDeskOverviewDock.Provider,{value:mdOwner}," + content + ")")
     transition, phase, component = ('F', 'owd', 'ymd') if modern else ('G', 'rod', 'Sed')
-    panel = f'{transition}.mounted&&E.createElement("div",{{ref:L,...{phase}({transition}.phase),"data-testid":{breakpoint}==="small"'
-    code = replace_one(code, panel, panel.replace(".mounted&&", ".mounted&&modelDeskPlaceOverview(mdDock,"))
+    ref = 'M' if current else 'L'
+    if current:
+        transition = 'H'
+    panel = f'{transition}.mounted&&E.createElement("div",{{ref:{ref},...{phase}({transition}.phase),"data-testid":{breakpoint}==="small"'
+    code = patch(code, panel, panel.replace(".mounted&&", ".mounted&&modelDeskPlaceOverview(mdDock,"))
     end_panel = f'E.createElement({component},{{cascadeId:c,panelScope:h,onOpened:{breakpoint}==="small"?A:void 0}})))'
-    code = replace_one(code, end_panel, end_panel + ")")
+    if current:
+        end_panel = f'E.createElement({component},\n{{cascadeId:c,panelScope:k,layout:f,elevated:D==="small",onOpened:D==="small"?B:void 0}})))'
+    code = patch(code, end_panel, end_panel + ")")
 
     control = ('ref:c,"data-testid":"agent-input-box",className:"flex flex-col w-full shrink-0",style:a&&!d?Wgd:void 0}'
                if modern else 'ref:Wo,"data-testid":"agent-input-box",className:"flex flex-col w-full shrink-0",style:Ja?{paddingBottom:"max(0px, env(safe-area-inset-bottom))"}:void 0}')
-    code = replace_one(code, control, control + ',E.createElement("div",{"data-md-usage":""})')
+    code = patch(code, control, control + ',E.createElement("div",{"data-md-usage":""})')
     # Remove this one legacy plugin navigation entry before section counts are calculated.
     entries = 'a?Vqd([...b.map(Yqd),...c.map(Zqd)],d):[]' if modern else 'a?hjd([...b.map(kjd),...c.map(ljd)],d):[]'
-    code = replace_one(code, entries, entries.replace(')],d)', ').filter(view=>view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench")],d)'))
+    code = patch(code, entries, entries.replace(')],d)', ').filter(view=>view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench")],d)'))
     # The host evaluates Overview section definitions at module startup.
     # Register the dictionary before those definitions and keep the entry in strict mode.
     return ("'use strict';\n" + locale_script(assets) + "\n" + code).encode("utf-8")

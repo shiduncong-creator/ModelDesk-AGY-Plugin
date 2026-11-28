@@ -1,7 +1,8 @@
-"""Verify the 2.35 display bindings against the public, installed host bytes."""
+"""Verify the display bindings against the public, installed host bytes."""
 
 from pathlib import Path
 import io
+import os
 import plistlib
 import runpy
 import subprocess
@@ -9,20 +10,20 @@ import tempfile
 import unittest
 import zipfile
 
-from scripts.desktop_runtime235 import bind_runtime, runtime235
+from scripts.desktop_runtime235 import bind_runtime, host_symbols, runtime235
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / 'scripts/build-host-bundle.py'))
 CHROME = Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
-SOURCE = BUILD['DEFAULT_SOURCE']
+SOURCE = Path(os.environ.get("MODELDESK_TEST_HOST", BUILD["DEFAULT_SOURCE"]))
 
 
-def is_235():
+def has_supported_runtime():
     info = SOURCE.parents[2] / 'Info.plist'
     if not SOURCE.is_file() or not info.is_file():
         return False
-    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith('2.35.')
+    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith(('2.35.', '2.36.'))
 
 
 class RuntimeBindingsTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class RuntimeBindingsTests(unittest.TestCase):
         self.assertEqual(runtime235('YBc(); $ca(step); view.$ca(); testYBc(); zy.createPortal();'),
                          '$Gc(); ada(step); view.$ca(); testYBc(); hz.createPortal();')
 
-    @unittest.skipUnless(is_235() and CHROME.is_file(), 'requires installed 2.35 and Chrome')
+    @unittest.skipUnless(has_supported_runtime() and CHROME.is_file(), 'requires a supported installed host and Chrome')
     def test_replay_in_upstream_react_and_state_selectors(self):
         with zipfile.ZipFile(io.BytesIO(BUILD['original_bundle'](SOURCE))) as web:
             upstream = web.read('main.js').decode()
@@ -39,11 +40,12 @@ class RuntimeBindingsTests(unittest.TestCase):
             'native-activity.js', 'native-slots.js', 'inline-thoughts.js'))
         # Associate the subscriptions with their declaring module, as in the desktop build.
         bound = bind_runtime(snippets, upstream)
+        conversation = host_symbols('function Hg(a){return a?.conversationId}', upstream)
         with self.assertRaisesRegex(ValueError, 'inline thought conversation'):
-            bind_runtime(snippets, upstream.replace('return a?.conversationId}function lea', 'return null}function lea'))
-        anchor = 'function bhc(a,b,c='
+            bind_runtime(snippets, upstream.replace(conversation, conversation.replace('a?.conversationId', 'null'), 1))
+        anchor = host_symbols('function bhc(a,b,c=', upstream)
         self.assertEqual(upstream.count(anchor), 1)
-        replay = (ROOT / 'tests/host_runtime235.js').read_text()
+        replay = host_symbols((ROOT / 'tests/host_runtime235.js').read_text(), upstream)
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / 'main.js').write_text(upstream.replace(anchor, '\n'+bound+'\n'+replay+'\n'+anchor))

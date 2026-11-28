@@ -91,6 +91,9 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                          "thought_bilingual": True, "projects_rail_collapsed": True}
                 reply = await session.call_tool("app_save_prefs", {"patch": prefs})
                 self.assertEqual(reply.structuredContent["prefs"], prefs)
+                access = await session.call_tool("app_save_prefs", {"patch": {"codex_full_access": True}})
+                self.assertTrue(access.isError)
+                self.assertEqual(store.prefs(), prefs)
                 reply = await session.call_tool("app_thoughts", {"limit": 10})
                 self.assertEqual(reply.structuredContent["entries"], [])
                 reply = await session.call_tool("app_retry_thought", {"step_hash": "badhash"})

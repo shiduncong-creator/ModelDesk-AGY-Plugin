@@ -28,6 +28,8 @@ class Codex(CLIAdapter):
 
     def argv(self, task, prompt, session):
         sandbox = "workspace-write" if task["write"] else "read-only"
+        if task["write"] and task.get("codex_full_access") is True:
+            sandbox = "danger-full-access"
         argv = [self.required_executable(), "exec", "--json", "-C", task["cwd"], "-s", sandbox]
         if git_root(task["cwd"]) is None:
             argv.append("--skip-git-repo-check")

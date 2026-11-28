@@ -132,6 +132,55 @@ class TaskTest(unittest.TestCase):
         self.assertIn("--resume", calls[1])
         self.assertEqual(calls[1][calls[1].index("--resume") + 1], row["native_session_id"])
 
+    def test_codex_attempt_uses_current_desktop_access_and_honors_read_only(self):
+        program = self.root / "fake_codex.py"
+        program.write_text(
+            "import json, sys\n"
+            "print(json.dumps({'type':'thread.started', 'thread_id':'id-native'}))\n"
+            "print(json.dumps({'argv':sys.argv[1:]}))\n"
+            "sys.exit(sys.argv[-1] == 'interrupt')\n"
+        )
+        executable = self.root / "codex"
+        executable.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{program}" "$@"\n')
+        executable.chmod(0o700)
+        worker = (
+            "from server.task_runner import Runner, Store, work\n"
+            "import sys\n"
+            "runner = Runner(Store(sys.argv[3]))\n"
+            "runner.adapters['codex'].candidates = (sys.argv[4],)\n"
+            "runner.adapters['codex'].commands = ()\n"
+            "work(runner, sys.argv[1], int(sys.argv[2]))\n"
+        )
+        self.enterContext(patch.object(self.runner, "worker_command", side_effect=lambda row: [
+            sys.executable, "-B", "-c", worker, row["id"], str(row["attempt"]), str(self.store.root), str(executable),
+        ]))
+
+        def commands(task):
+            lines = self.runner.logs(task["id"])["text"].splitlines()
+            return [entry["argv"] for entry in map(json.loads, lines) if "argv" in entry]
+
+        def access(command):
+            return command[command.index("-s") + 1]
+
+        regular = self.runner.dispatch("codex", "first")
+        self.wait_for(regular, "review")
+        self.assertEqual(access(commands(regular)[0]), "workspace-write")
+
+        self.store.save_prefs({"codex_full_access": True})
+        full = self.runner.dispatch("codex", "interrupt")
+        self.wait_for(full, "recovery_pending")
+        self.assertEqual(access(commands(full)[0]), "danger-full-access")
+        read_only = self.runner.dispatch("codex", "read", write=False)
+        self.wait_for(read_only, "completed")
+        self.assertEqual(access(commands(read_only)[0]), "read-only")
+
+        self.store.save_prefs({"codex_full_access": False})
+        self.runner.resume(full["id"], follow_up_prompt="continue")
+        self.wait_for(full, "review")
+        resumed = commands(full)[-1]
+        self.assertIn("resume", resumed)
+        self.assertEqual(access(resumed), "workspace-write")
+
     def test_recheck_conflict_proof_when_declared_file_changes_again(self):
         task = self.dispatch("crash-with-session", declared_files=["partial.txt"])
         row = self.wait_for(task, "recovery_pending")

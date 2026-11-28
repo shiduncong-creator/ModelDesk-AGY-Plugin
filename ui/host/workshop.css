@@ -71,6 +71,19 @@
 [data-md-workshop] dialog :where(p,pre,label,.mdw-actions) { margin:6px 0; }
 [data-md-workshop] dialog button { border:1px solid var(--mdw-edge); background:var(--mdw-rail); }
 [data-md-workshop] dialog .mdw-primary { background:#64442e; color:#fff4db; }
+.mdw-codex-access { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px 8px;
+  margin-block:8px; padding:7px 9px; border:1px solid var(--mdw-edge);
+  background:var(--mdw-paper) var(--farm-page,none); box-shadow:inset 0 -2px var(--mdw-rail); }
+[data-md-workshop] .mdw-codex-access p { grid-column:1/-1; margin:0; max-inline-size:40em;
+  font-size:12px; color:var(--farm-caption,#645340); }
+[data-md-workshop] dialog .mdw-codex-switch { display:inline-flex; align-items:center; gap:6px;
+  min-height:28px; white-space:nowrap; background:var(--mdw-paper); }
+.mdw-switch-track { display:block; width:31px; height:15px; padding:2px; box-sizing:border-box;
+  border:1px solid var(--mdw-edge); background:var(--mdw-rail); }
+.mdw-switch-track::before { content:""; display:block; width:9px; height:9px;
+  background:var(--farm-title,#fdf0c6); box-shadow:1px 1px var(--mdw-edge); }
+.mdw-codex-switch[aria-checked=true] .mdw-switch-track { background:var(--farm-moss,#345c45); }
+.mdw-codex-switch[aria-checked=true] .mdw-switch-track::before { transform:translateX(16px); }
 [data-md-workshop] dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; overflow:auto; max-height:45vh; font-size:.92em; }
 [data-md-workshop] dialog img { display:block; max-width:100%; max-height:55vh; object-fit:contain; }
 [data-md-workshop] .office-settings-dialog form { display:grid; gap:6px; }
