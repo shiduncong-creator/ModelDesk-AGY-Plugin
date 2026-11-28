@@ -88,7 +88,6 @@ class DesktopHUD:
         self.provider_cache = {}
         self.provider_lock = Lock()
         self.read_lock = asyncio.Lock()
-        self.runner.task_scoped_diffs = True
         self.receipts = self.store.root / "hud_files.json"
 
     def provider_status(self, preset=None, *, refresh=False):
@@ -173,7 +172,7 @@ class DesktopHUD:
         return {"session": {"id": active, "title": session.get("title"), "model": session.get("modelName"),
                             "workspaces": folders, "read_only": bool(session.get("indexed_only")),
                             "status": session.get("invocation_status")},
-                "tasks": [self.runner.public(task) for task in tasks[:60 if active else 15]],
+                "tasks": [self.runner.public(task, include_workspace_changes=True) for task in tasks[:60 if active else 15]],
                 "files": self.file_rows(active, tasks)[:150] if active else [], "prefs": public_prefs(self.store.prefs()),
                 "context": self.context(active, tasks) if active else None,
                 "thoughts": self.thought_rows(active), "translation": self.provider_status()}
@@ -268,13 +267,12 @@ class DesktopHUD:
         if method in {"app_get_task_logs", "app_task_action"}:
             if not any(task.get("id") == args.get("task_id") for task in tasks):
                 raise HUDInputError("任务不属于此会话及其工作区")
-            params = {k: v for k, v in args.items() if k != "conversation_id"}
             if method == "app_task_action":
                 if args.get("action") not in {"pause", "cancel", "native", "checkpoint", "accept"}:
                     raise HUDInputError("当前菜单只允许暂停、终止、续接或验收该任务")
                 if args.get("action") == "cancel" and args.get("confirmed") is not True:
                     raise HUDInputError("请确认终止此任务")
-            return await self.original_tool(method, params)
+            return await self.original_tool(method, args)
         rows = await asyncio.to_thread(self.file_rows, sid, tasks, args.get("query", ""), args.get("workspace"))
         if method == "app_list_files":
             start = max(0, int(args.get("offset", 0)))

@@ -148,7 +148,7 @@ class Deliverables:
             register(name, "desktop", current=True, delivered=True)
         for task in tasks:
             current = task.get("conversation_id") == scope.session.get("conversationId")
-            for field in ("declared_files", "observed_files", "changed_files", "exported_files"):
+            for field in ("declared_files", "changed_files", "exported_files"):
                 for value in task.get(field, []):
                     register(Path(task["cwd"]) / value, task["engine"],
                              current=current and field != "declared_files",

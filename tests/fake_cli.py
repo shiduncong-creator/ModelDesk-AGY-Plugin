@@ -55,14 +55,19 @@ if "--resume" in args:
     emit({"session_id": "session-original-001", "response": "原会话续接完成"})
 elif prompt == "crash-early":
     Path("partial.txt").write_text("unfinished\n")
+    emit({"type": "tool_result", "changed_files": ["partial.txt"]})
     print("crashed before native session", flush=True)
     sys.exit(7)
 elif prompt == "crash-with-session":
     emit({"session_id": "session-original-001"})
     Path("partial.txt").write_text("first attempt\n")
+    emit({"type": "tool_result", "changed_files": ["partial.txt"]})
     sys.exit(6)
 elif prompt.startswith("hold"):
     emit({"session_id": "session-original-001"})
+    if prompt == "hold reported file":
+        Path("reported.txt").write_text("worker output\n")
+        emit({"type": "tool_result", "changed_files": ["reported.txt"]})
     print("holding", flush=True)
     time.sleep(20 if "forever" in prompt else 1.4)
     print("survived", flush=True)

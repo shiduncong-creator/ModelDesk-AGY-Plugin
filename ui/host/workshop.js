@@ -298,6 +298,7 @@
       const children = [node('p', [engineNames[row.engine], statuses[row.status], row.cwd, row.error || row.recovery_reason].filter(Boolean).join(' · ')), actions];
       if (data.review_evidence) children.push(node('h3', '主模型验收记录'), node('pre', data.review_evidence));
       if (row.changed_files?.length) children.push(node('h3', '交付与变更文件'), node('pre', row.changed_files.join('\n')));
+      if (row.workspace_changes?.length) children.push(node('h3', '同期工作区变化 · 归属待核对'), node('pre', row.workspace_changes.join('\n')));
       if (data.snapshot) children.push(node('h3', '中断现场'), node('pre', data.snapshot.diff || JSON.stringify(data.snapshot.git_status || {})));
       children.push(node('h3', '执行日志'));
       const log = node('pre', data.text || '暂无输出', 'mdw-log'); children.push(log);

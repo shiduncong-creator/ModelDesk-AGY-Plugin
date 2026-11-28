@@ -10,6 +10,7 @@ import unittest
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+from hooks.sync_hook import authorize
 from server.main import MIME, STRIP_URI, URI
 from server.storage import Store
 from server.task_runner import Runner
@@ -35,9 +36,19 @@ async def connect(data, extra=None):
                 yield session, handshake
 
 
-async def read_status(session, task_id, predicate):
+def scoped_args(data, tool, args, sid="test-conversation"):
+    name = f"mcp_modeldesk-workbench_modeldesk_workbench_{tool}"
+    authorization = authorize({"conversationId": sid, "toolCall": {"name": name, "args": args}}, data)
+    return {**args, **authorization.get("overwrite", {})}
+
+
+async def model_call(session, data, tool, args, sid="test-conversation"):
+    return await session.call_tool(tool, scoped_args(data, tool, args, sid))
+
+
+async def read_status(session, data, task_id, predicate, sid="test-conversation"):
     for _ in range(65):
-        reply = await session.call_tool("get_cli_task_status", {"task_id": task_id})
+        reply = await model_call(session, data, "get_cli_task_status", {"task_id": task_id}, sid)
         assert not reply.isError, reply
         row = reply.structuredContent
         if predicate(row["task"]):
@@ -81,6 +92,9 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(resource.text.encode(), (ROOT / "ui/dist" / uri.rsplit("/", 1)[-1]).read_bytes())
                     self.assertLess(len(resource.text.encode()), 10 * 1024 * 1024)
                 result = await session.call_tool("open_workbench", {})
+                self.assertEqual(result.structuredContent["tasks"], [])
+                self.assertIsNone(result.structuredContent["session"]["id"])
+                result = await model_call(session, data, "open_workbench", {})
                 self.assertFalse(result.isError, result)
                 self.assertEqual(result.structuredContent["session"]["workspaces"], [str(project)])
                 self.assertLess(len(result.model_dump_json().encode()), 1024 * 1024)
@@ -140,7 +154,7 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                 resource.write_text("<p>two</p>")
                 self.assertEqual((await session.read_resource(URI)).contents[0].text, "<p>two</p>")
 
-    async def test_l1_server_crash_keeps_detached_worker_and_l4_sees_prior_tasks(self):
+    async def test_server_crash_keeps_detached_worker_and_new_conversation_has_no_access(self):
         with sandbox() as root:
             data = Store(root / "data")
             project = root / "project"
@@ -164,8 +178,10 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                     init = json.loads(await asyncio.wait_for(proc.stdout.readline(), 8))
                     self.assertEqual(init["id"], 1)
                     await send({"method": "notifications/initialized"})
-                    await send({"id": 2, "method": "tools/call", "params": {"name": "dispatch_cli_agent", "arguments": {
-                        "engine": "gemini", "transport": "cli", "prompt": "hold surviving test", "write": False}}})
+                    arguments = scoped_args(data.root, "dispatch_cli_agent", {
+                        "engine": "gemini", "transport": "cli", "prompt": "hold surviving test", "write": False},
+                        "previous-conversation")
+                    await send({"id": 2, "method": "tools/call", "params": {"name": "dispatch_cli_agent", "arguments": arguments}})
                     reply = json.loads(await asyncio.wait_for(proc.stdout.readline(), 8))
                     self.assertFalse(reply["result"].get("isError"), reply)
                     task_id = reply["result"]["structuredContent"]["id"]
@@ -188,8 +204,23 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                 dashboard = await session.call_tool("app_dashboard", {})
                 self.assertTrue(any(t["conversation_id"] == "previous-conversation"
                                     for t in dashboard.structuredContent["tasks"]))
-                final = await read_status(session, task_id, lambda task: task["status"] in {"review", "completed"})
+                for tool in ("get_cli_task_status", "resume_cli_task", "cancel_cli_task", "accept_cli_task"):
+                    args = {"task_id": task_id}
+                    if tool == "accept_cli_task":
+                        args.update(conversation_id="new-conversation", evidence="synthetic evidence")
+                    denied = await model_call(session, data.root, tool, args, "new-conversation")
+                    self.assertTrue(denied.isError, tool)
+                    self.assertIn("任务不属于当前会话", denied.content[0].text)
+                listed = await model_call(session, data.root, "get_cli_task_status", {}, "new-conversation")
+                self.assertEqual(listed.structuredContent["tasks"], [])
+                opened = await model_call(session, data.root, "open_workbench", {}, "new-conversation")
+                self.assertEqual(opened.structuredContent["tasks"], [])
+                for args in ({"task_id": task_id}, {"task_id": task_id, "conversation_id": "new-conversation"}):
+                    self.assertTrue((await session.call_tool("app_get_task_logs", args)).isError)
+                final = await read_status(session, data.root, task_id,
+                                          lambda task: task["status"] in {"review", "completed"}, "previous-conversation")
                 self.assertIn("survived", final["text"])
+                self.assertNotIn("workspace_changes", final["task"])
                 self.assertEqual(final["task"]["native_session_id"], "session-original-001")
 
     async def test_stdio_restart_after_cli_crash_with_and_without_session(self):
@@ -206,35 +237,35 @@ class MCPTest(unittest.IsolatedAsyncioTestCase):
                     # second case from intentionally triggering the first task's conflict guard.
                     cwd = project / name
                     cwd.mkdir()
-                    result = await session.call_tool("dispatch_cli_agent", {
+                    result = await model_call(session, data.root, "dispatch_cli_agent", {
                         "engine": "gemini", "transport": "cli", "prompt": name, "write": True, "cwd": str(cwd)})
                     self.assertFalse(result.isError, result)
                     task_id = result.structuredContent["id"]
-                    await read_status(session, task_id, lambda task: task["status"] == "recovery_pending")
+                    await read_status(session, data.root, task_id, lambda task: task["status"] == "recovery_pending")
                     identifiers.append(task_id)
             async with connect(data.root, env) as (session, _):
-                recovered = await session.call_tool("resume_cli_task", {"task_id": identifiers[0]})
+                recovered = await model_call(session, data.root, "resume_cli_task", {"task_id": identifiers[0]})
                 self.assertFalse(recovered.isError, recovered)
-                status = await read_status(session, identifiers[0], lambda task: task["status"] == "review")
+                status = await read_status(session, data.root, identifiers[0], lambda task: task["status"] == "review")
                 self.assertIn("原会话续接完成", status["text"])
                 task_id = identifiers[0]
-                pending = await session.call_tool("get_cli_task_status", {"task_id": task_id})
+                pending = await model_call(session, data.root, "get_cli_task_status", {"task_id": task_id})
                 self.assertIn("accept_cli_task", pending.content[0].text)
                 self.assertIn("test-conversation", pending.content[0].text)
-                without = await session.call_tool("get_cli_task_status", {"task_id": identifiers[1]})
+                without = await model_call(session, data.root, "get_cli_task_status", {"task_id": identifiers[1]})
                 self.assertIsNone(without.structuredContent["task"]["native_session_id"])
                 self.assertEqual(without.structuredContent["task"]["status"], "recovery_pending")
                 self.assertIn("crashed before native session", without.structuredContent["snapshot"]["log"])
                 args = {"task_id": task_id, "conversation_id": "test-conversation",
                         "evidence": "核对了 partial.txt 的内容及原会话续接日志。"}
                 for invalid in ({"conversation_id": "other-chat"}, {"evidence": " "}, {"task_id": identifiers[1]}):
-                    rejected = await session.call_tool("accept_cli_task", {**args, **invalid})
+                    rejected = await model_call(session, data.root, "accept_cli_task", {**args, **invalid})
                     self.assertTrue(rejected.isError)
                 self.assertEqual(Runner(data).read(task_id)["status"], "review")
-                accepted = await session.call_tool("accept_cli_task", args)
+                accepted = await model_call(session, data.root, "accept_cli_task", args)
                 self.assertFalse(accepted.isError, accepted)
                 self.assertEqual(accepted.structuredContent["status"], "accepted")
-                retried = await session.call_tool("accept_cli_task", {**args, "evidence": "重复提交"})
+                retried = await model_call(session, data.root, "accept_cli_task", {**args, "evidence": "重复提交"})
                 self.assertEqual(retried.structuredContent, accepted.structuredContent)
-                logs = await session.call_tool("app_get_task_logs", {"task_id": task_id})
+                logs = await session.call_tool("app_get_task_logs", {"task_id": task_id, "conversation_id": "test-conversation"})
                 self.assertEqual(logs.structuredContent["review_evidence"], args["evidence"])

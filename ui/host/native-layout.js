@@ -74,9 +74,9 @@
             insights?.update({accountQuota});
             if (!document.hidden) refreshAccountQuota(false);
         }
-        const call = (name, args = {}) => {
-            if (!alive) return Promise.reject(new Error('会话已切换。'));
-            if (!window.modelDeskHUD) return Promise.reject(new Error('本机数据服务未连接，请从 Dock 打开 ModelDesk。'));
+        const call = async (name, args = {}) => {
+            if (!alive) throw new Error('会话已切换。');
+            if (!window.modelDeskHUD) throw new Error('本机数据服务未连接，请从 Dock 打开 ModelDesk。');
             return window.modelDeskHUD.call(name, args);
         };
         async function compact() {
@@ -148,26 +148,33 @@
             insights.update(view);
             window.ModelDeskInlineThoughts?.update(conversationId, snapshot);
         }
-        async function refresh() {
+        async function refresh(reconnect = false) {
             if (!alive || document.hidden) return;
-            if (request) { dirty = true; return; }
+            if (request && !reconnect) { dirty = true; return; }
             clearTimeout(timer);
+            if (reconnect) recovery.disabled = true;
+            const current = call(reconnect ? 'reconnect' : 'snapshot', {conversation_id:conversationId});
+            request = current;
             try {
-                request = call('snapshot', {conversation_id:conversationId});
-                const data = await request;
-                if (!alive) return;
+                const data = await current;
+                if (!alive || request !== current) return;
                 if (data.session?.id && data.session.id !== conversationId) throw new Error('正在切换当前会话。');
                 snapshot = data;
                 status.hidden = true;
                 paint();
             } catch (error) {
-                if (alive) { message.textContent = error.message || '本地数据读取失败。'; status.hidden = false; }
+                if (alive && request === current) {
+                    message.textContent = error.message || '本地数据读取失败。'; status.hidden = false;
+                }
             } finally {
-                request = null;
-                if (alive && !document.hidden) {
-                    const active = snapshot?.tasks?.some(t => ['running','queued','dispatching'].includes(t.status));
-                    timer = setTimeout(refresh, dirty ? 100 : active || !home ? 2800 : 10000);
-                    dirty = false;
+                if (reconnect) recovery.disabled = false;
+                if (request === current) {
+                    request = null;
+                    if (alive && !document.hidden) {
+                        const active = snapshot?.tasks?.some(t => ['running','queued','dispatching'].includes(t.status));
+                        timer = setTimeout(refresh, dirty ? 100 : active || !home ? 2800 : 10000);
+                        dirty = false;
+                    }
                 }
             }
         }
@@ -183,7 +190,7 @@
             else { refresh(); refreshAccountQuota(false); }
         }
         document.addEventListener('visibilitychange',visibility);
-        recovery.addEventListener('click',refresh);
+        recovery.addEventListener('click', () => refresh(true));
         refresh();
         if (!document.hidden) refreshAccountQuota(false);
         return { setQuotaSource, setActivity, destroy() {

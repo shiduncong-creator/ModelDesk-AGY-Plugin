@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import plistlib
 import runpy
 import subprocess
 import sys
@@ -14,12 +15,15 @@ def verify(resources, home):
         raise RuntimeError("此验收只使用新建的临时用户目录。")
     if Path(sys.executable).resolve() != (resources / "Python/bin/python3.12").resolve():
         raise RuntimeError("验收必须从外层入口使用独立用户目录和镜像中的 Python 启动。")
-    install = runpy.run_path(str(resources / "install-release.py"))["install_files"]
+    recipe = runpy.run_path(str(resources / "install-release.py"))
+    install = recipe["install_files"]
     app = install(resources, upstream=home / "missing.app")  # Exercises the official download branch.
     plugin = home / ".gemini/config/plugins/modeldesk-workbench"
     contents = app / "Contents"
     assets = contents / "Resources"
     assert plugin.is_symlink() and plugin.resolve() == assets / "modeldesk-plugin"
+    info = plistlib.loads((contents / "Info.plist").read_bytes())
+    assert info["CFBundleShortVersionString"] == recipe["RELEASE_VERSION"]
     prefs = home / ".gemini/antigravity-modeldesk/plugin_data/modeldesk-workbench/prefs.json"
     prefs.parent.mkdir(parents=True)
     initial = '{"release_smoke":true,"translation_preset":"ollama"}'
@@ -43,14 +47,27 @@ def verify(resources, home):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     async def verify_plugin():
+        data = home / "test-mcp"
+        tool = "get_cli_task_status"
+        env = {**os.environ, "PLUGIN_DATA": str(data)}
         spec = StdioServerParameters(command=str(plugin / "scripts/run-server.sh"),
-                                     args=["--data-dir", str(home / "test-mcp")], env=dict(os.environ))
+                                     args=["--data-dir", str(data)], env=env)
         async with stdio_client(spec) as (reader, writer):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=25)) as session:
                 await session.initialize()
                 result = await session.list_tools()
                 required = {"dispatch_cli_agent", "resume_cli_task", "open_workbench"}
                 assert required <= {t.name for t in result.tools}
+                assert (await session.call_tool(tool)).isError
+                hook = subprocess.run(["bash", str(plugin / "scripts/run-hook.sh")], env=env,
+                    input=json.dumps({"hookEventName":"PreToolUse", "conversationId":"release-smoke",
+                                      "toolCall":{"name":f"mcp_modeldesk-workbench_modeldesk_workbench_{tool}", "args":{}}}),
+                    text=True, capture_output=True, check=True, timeout=5)
+                reply = json.loads(hook.stdout)
+                assert reply["decision"] == "allow"
+                scoped = await session.call_tool(tool, reply["overwrite"])
+                assert scoped.structuredContent == {"tasks": []}
+                assert (await session.call_tool(tool, reply["overwrite"])).isError
                 print(f"已发现 {len(result.tools)} 项 MCP 工具。")
     asyncio.run(verify_plugin())
     subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)

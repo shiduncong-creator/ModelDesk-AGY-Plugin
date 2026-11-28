@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from server.desktop_hud import DesktopHUD, HUDInputError, PROFILE
 from server.storage import atomic_json
+from server.task_runner import file_stamp
 from .support import git, poll, ROOT, sandbox
 
 
@@ -62,7 +63,8 @@ class DesktopTest(unittest.IsolatedAsyncioTestCase):
             owns = [Path(self.paths[sid]).name] if sid in self.paths else []
             atomic_json(folder / "task.json", {"id": taskid, "prompt": "Check fixture", "cwd": str(cwd),
                         "conversation_id": sid, "engine": "codex", "updated_at": time.time(), "status": "review",
-                        "declared_files": owns, "changed_files": owns, "git_head_before": None})
+                        "declared_files": owns, "changed_files": owns, "workspace_changes": [],
+                        "observed_file_stamps": {name: file_stamp(cwd / name) for name in owns}, "git_head_before": None})
             (folder / "output.log").write_text("fixture task log " + sid)
 
     def tearDown(self):

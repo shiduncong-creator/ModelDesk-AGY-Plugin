@@ -1,7 +1,7 @@
 // Display-only adapters for the native conversation and its Overview subscriptions.
 function modelDeskCliName(executable) {
     const name = executable.split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd)$/, '');
-    if (name === 'qodercli') return 'qoder';
+    if (name === 'qodercli' || name === 'qoderclicn') return 'qoder';
     return ['codex','gemini','qoder'].includes(name) ? name : null;
 }
 

@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 VERSION = "2.36.0"
+RELEASE_VERSION = "2.36.1"
 UPSTREAM_URL = "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.36.0-5596661662220288/darwin-arm/Antigravity.dmg"
 DMG_HASH = "e89b3500d38e045907ba6c8e0aae2560c68f4d0a64aed8d93b2d14b43181d344"
 GOOGLE = ('identifier "com.google.antigravity" and anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"'

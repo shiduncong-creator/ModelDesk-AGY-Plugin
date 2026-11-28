@@ -59,7 +59,8 @@ class TaskTest(unittest.TestCase):
     def test_no_native_session_requires_explicit_checkpoint(self):
         task = self.dispatch("crash-early", declared_files=["partial.txt", "baseline.txt", "never-created.txt"])
         row = self.wait_for(task, "recovery_pending")
-        self.assertEqual(row["changed_files"], ["calls.txt", "partial.txt"])
+        self.assertEqual(row["changed_files"], ["partial.txt"])
+        self.assertEqual(row["workspace_changes"], ["calls.txt"])
         self.assertIn("baseline.txt", row["interrupted_files"])
         self.assertIn("never-created.txt", row["interrupted_files"])
         new_runner = Runner(self.store)
@@ -84,6 +85,20 @@ class TaskTest(unittest.TestCase):
         self.assertIn("partial.txt", sent)
         self.assertIn("crashed before native session", sent)
         self.assertEqual(new_runner.review(row["id"], True)["status"], "accepted")
+
+    def test_unrelated_concurrent_edits_stay_out_of_task_changes_and_diffs(self):
+        task = self.dispatch("hold reported file")
+        current = lambda: self.runner.read(task["id"])
+        poll(current, lambda row: "reported.txt" in row.get("observed_file_stamps", {}))
+        (self.project / "external.txt").write_text("another conversation\n")
+        row = self.wait_for(task, "review")
+        self.assertEqual(row["changed_files"], ["reported.txt"])
+        self.assertIn("external.txt", row["workspace_changes"])
+        snapshot = self.runner.snapshot(row)
+        self.assertIn("+worker output", snapshot["diff"])
+        self.assertNotIn("external.txt", json.dumps(snapshot))
+        (self.project / "reported.txt").write_text("later edit content\n")
+        self.assertNotIn("later edit content", self.runner.snapshot(row)["diff"])
 
     def test_codex_directory_rejection_fails_before_resume(self):
         def queue_without_worker(folder, row):

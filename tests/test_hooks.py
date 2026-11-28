@@ -1,16 +1,18 @@
 import json
 import os
+import re
 import subprocess
 import time
 import unittest
 
 from .support import ROOT, sandbox
+from server.tool_scope import take
 
 
 class HooksTest(unittest.TestCase):
     def invoke(self, root, event, **params):
         command = self.config[event][0]
-        if event == "PostToolUse":
+        if event in {"PreToolUse", "PostToolUse"}:
             command = command["hooks"][0]
         data = {"conversationId": "conv-1", "hookEventName": event, "workspacePaths": [str(root / "project")],
                 "transcriptPath": str(root / "transcript.jsonl"), "artifactDirectoryPath": str(root / "artifacts"),
@@ -20,8 +22,10 @@ class HooksTest(unittest.TestCase):
                                 capture_output=True, check=True, env={**os.environ, "PLUGIN_DATA": str(root)},
                                 timeout=1)
         self.timings.append((time.perf_counter() - started) * 1000)
-        self.assertEqual(result.stdout.strip(), "{}")
         self.assertEqual(result.stderr, "")
+        if event == "PreToolUse":
+            return json.loads(result.stdout)
+        self.assertEqual(result.stdout.strip(), "{}")
         return json.loads((root / "sessions.json").read_text())
 
     def setUp(self):
@@ -29,7 +33,6 @@ class HooksTest(unittest.TestCase):
         self.timings = []
 
     def test_manifest_and_camel_case_hook_flow_under_50ms(self):
-        self.assertNotIn("PreToolUse", self.config)
         with sandbox() as root:
             first = self.invoke(root, "SessionStart", lastUserInput="private-user-message")
             self.assertEqual(first["active"], "conv-1")
@@ -61,6 +64,27 @@ class HooksTest(unittest.TestCase):
             self.invoke(root, "PreInvocation", conversationId="conv-2")
             state = self.invoke(root, "Stop")
             self.assertEqual(state["active"], "conv-2")
+
+    def test_host_ticket_binds_tool_task_and_conversation_for_one_call(self):
+        with sandbox() as root:
+            name = "mcp_modeldesk-workbench_modeldesk_workbench_resume_cli_task"
+            self.assertRegex(name, self.config["PreToolUse"][0]["matcher"])
+            args = {"task_id": "one", "follow_up_prompt": "private-text", "session_ticket": "model-guess"}
+            def issue_ticket(**extra):
+                return self.invoke(root, "PreToolUse", toolCall={"name": name, "args": {**args, **extra}})
+            self.assertEqual(issue_ticket(conversation_id="other")["decision"], "deny")
+            reply = issue_ticket()
+            self.assertEqual(reply["decision"], "allow")
+            ticket = reply["overwrite"]["session_ticket"]
+            self.assertRegex(ticket, re.compile(r"^[0-9a-f]{64}$"))
+            contents, = (root / "mcp-call-tickets").glob("*.json")
+            self.assertNotIn("private-text", contents.read_text())
+            with self.assertRaises(ValueError):
+                take(root, ticket, "resume_cli_task", task_id="two")
+            ticket = issue_ticket()["overwrite"]["session_ticket"]
+            self.assertEqual(take(root, ticket, "resume_cli_task", task_id="one"), "conv-1")
+            with self.assertRaises(ValueError):
+                take(root, ticket, "resume_cli_task", task_id="one")
 
     def test_failed_file_tool_not_reported_as_artifact(self):
         with sandbox() as root:

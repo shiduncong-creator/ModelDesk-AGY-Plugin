@@ -7,13 +7,33 @@ const readline = require('node:readline');
 const { isLocalHubTopFrame } = require('./utils');
 const { getActiveLsBaseUrl } = require('./authBootstrap');
 
-const methods = new Set(['snapshot', 'app_context_usage', 'app_thoughts', 'app_retry_thought',
+const methods = new Set(['snapshot', 'reconnect', 'app_context_usage', 'app_thoughts', 'app_retry_thought',
     'app_provider_status', 'app_save_prefs', 'app_set_codex_access', 'app_test_api', 'app_get_task_logs',
     'app_task_action', 'app_list_files', 'app_file_action', 'app_translate']);
 const taskMethods = new Set(['app_task_action', 'app_get_task_logs']);
+const writes = new Set(['app_save_prefs', 'app_set_codex_access', 'app_task_action', 'app_file_action', 'app_translate']);
 const pending = new Map();
 const homeTasks = new WeakMap();
 let worker, sequence = 0;
+
+function disconnect(child, terminate = false) {
+    if (worker !== child) return;
+    worker = undefined;
+    for (const entry of pending.values()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error(entry.writes ? '上次操作结果未知，请刷新后核对。' : 'ModelDesk 本地服务连接已断开。'));
+    }
+    pending.clear();
+    if (terminate) {
+        child.stdin.end();
+        child.kill();
+        const deadline = setTimeout(() => {
+            if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+        }, 2000);
+        deadline.unref();
+        child.once('close', () => clearTimeout(deadline));
+    }
+}
 
 function service() {
     if (worker) return worker;
@@ -26,18 +46,9 @@ function service() {
         cwd: directory, env, stdio: ['pipe', 'pipe', 'ignore'],
     });
     worker = child;
-    function disconnected() {
-        if (worker !== child) return;
-        worker = undefined;
-        for (const entry of pending.values()) {
-            clearTimeout(entry.timer);
-            entry.reject(new Error('ModelDesk 本地服务已退出，请重试。'));
-        }
-        pending.clear();
-    }
-    child.once('error', disconnected);
-    child.once('close', disconnected);
-    child.stdin.on('error', disconnected);
+    child.once('error', () => disconnect(child));
+    child.once('close', () => disconnect(child));
+    child.stdin.on('error', () => disconnect(child, true));
     const lines = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
     lines.on('line', line => {
         if (worker !== child || line.length > 5 * 1024 * 1024) return;
@@ -57,11 +68,14 @@ function query(method, args) {
     if (pending.size >= 40) return Promise.reject(new Error('本地工作队列已满，请稍后重试。'));
     const child = service(), id = ++sequence;
     return new Promise((resolve, reject) => {
+        const entry = { resolve, reject, writes: writes.has(method), timedOut: false };
         const timer = setTimeout(() => {
-            pending.delete(id);
-            reject(new Error('ModelDesk 本地操作超时，请检查工位状态。'));
+            entry.timedOut = true;
+            if (!entry.writes) pending.delete(id);
+            reject(new Error(entry.writes ? '本地操作超时，结果未知，请刷新后核对。' : 'ModelDesk 本地服务响应超时，请重新连接。'));
         }, method === 'snapshot' ? 25000 : 120000);
-        pending.set(id, { resolve, reject, timer });
+        entry.timer = timer;
+        pending.set(id, entry);
         child.stdin.write(JSON.stringify({ id, method, args }) + '\n');
     });
 }
@@ -98,8 +112,14 @@ function register() {
                 args = {conversation_id:sid,visible_step:step,visible_revision:revision,visible_text:source};
             }
         }
-        const data = await query(method, args);
-        if (method === 'snapshot' && !sid) {
+        if (method === 'reconnect' && worker) {
+            if ([...pending.values()].some(entry => entry.writes && !entry.timedOut))
+                throw new Error('本地写入尚未完成，请稍后重新连接。');
+            disconnect(worker, true);
+        }
+        const isSnapshot = method === 'snapshot' || method === 'reconnect';
+        const data = await query(isSnapshot ? 'snapshot' : method, args);
+        if (isSnapshot && !sid) {
             homeTasks.set(event.sender, new Map((data.tasks || []).map(t => [t.id, t.conversation_id])));
         }
         return data;

@@ -520,7 +520,7 @@ window.ModelDeskOfficeSprites = {
     const current = generation;
     polling = true;
     try {
-      const data = await host.callServerTool('app_get_task_logs', { task_id: task.id, limit: 15 });
+      const data = await host.callServerTool('app_get_task_logs', { task_id: task.id, conversation_id: task.conversation_id, limit: 15 });
       if (closed || current !== generation || !data.task || data.task.id !== task.id) return;
       lines = (data.text || '').trimEnd().split(/\r?\n/).slice(-15);
       snapshot = data.snapshot;
@@ -559,7 +559,7 @@ window.ModelDeskOfficeSprites = {
     render();
     try {
       const data = await host.callServerTool('app_task_action', {
-        task_id: task.id, action, confirmed, conflict_token, prompt: followUp,
+        task_id: task.id, conversation_id: task.conversation_id, action, confirmed, conflict_token, prompt: followUp,
       });
       if (closed || current !== generation) return;
       if (data.status === 'conflict' || data.status === 'confirmation_required') {

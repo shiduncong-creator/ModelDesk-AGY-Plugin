@@ -28,6 +28,18 @@
         "timeout": 1
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp_modeldesk[-_]workbench_(modeldesk_workbench_)?(open_workbench|dispatch_cli_agent|get_cli_task_status|resume_cli_task|cancel_cli_task|accept_cli_task|translate_text)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ./scripts/run-hook.sh",
+            "timeout": 1
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "run_command|write_to_file|replace_file_content|multi_replace_file_content|write_file|edit_file",

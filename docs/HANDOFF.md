@@ -59,7 +59,7 @@ python3 -B macos/build-release.py --electron-zip ~/Downloads/electron-v44.9.1-da
 挂载生成的镜像后，可在源码根目录执行发行冒烟验收。它从 Google 下载组件，在临时用户目录完成首次安装及覆盖安装，核对配置、插件、HUD、文件助手和签名，最后自动清理。实际 Dock 与首次登录另行实测。
 
 ```sh
-python3 tests/release_smoke.py "/Volumes/吉米奈的工作台 2.36.0/安装吉米奈的工作台.app"
+python3 tests/release_smoke.py "/Volumes/吉米奈的工作台 2.36.1/安装吉米奈的工作台.app"
 ```
 
 用新账户从 Dock 打开，派一个实际任务观察 Codex 的运行和结束，展开一条带可见思考摘要的消息，核对 MP 和 HP，再用文件右键做一次预览。确认外部 CLI、翻译帐号和模型均为测试方所有。

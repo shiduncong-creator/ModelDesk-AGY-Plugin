@@ -92,7 +92,7 @@ def configure_host(app, version):
     native = "    electron_1.contextBridge.exposeInMainWorld('electronNative', electronNativeAPI);"
     replace_once(app / "dist/preload.js", native, native + """
     if (process.isMainFrame) {
-        const gestures = new Set(['app_save_prefs','app_set_codex_access','app_test_api','app_retry_thought','app_task_action','app_file_action','app_translate']);
+        const gestures = new Set(['reconnect','app_save_prefs','app_set_codex_access','app_test_api','app_retry_thought','app_task_action','app_file_action','app_translate']);
         electron_1.contextBridge.exposeInMainWorld('modelDeskHUD', {
             call: (method, args) => {
                 // Only explicit interaction may write preferences, operate on a file or run a task.
@@ -215,7 +215,7 @@ def check_compatibility():
     print(f"Antigravity {version} · Electron {SDK_VERSION} · 桌面入口与工坊、思考、用量接口通过结构检查")
 
 
-def build(stage, sdk, identity, portable_python=None):
+def build(stage, sdk, identity, portable_python=None, release_version=None):
     version = upstream_version()
     if sha256(sdk.read_bytes()).hexdigest() != SDK_HASH:
         raise ValueError("Electron SDK checksum does not match the official arm64 release.")
@@ -238,7 +238,7 @@ def build(stage, sdk, identity, portable_python=None):
     set_plist(contents / "Info.plist", {
         "CFBundleIdentifier": BUNDLE_ID, "CFBundleName": DISPLAY_NAME, "CFBundleDisplayName": DISPLAY_NAME,
         "CFBundleExecutable": DISPLAY_NAME, "CFBundleIconFile": "modeldesk.icns",
-        "CFBundleShortVersionString": version, "CFBundleVersion": version,
+        "CFBundleShortVersionString": release_version or version, "CFBundleVersion": release_version or version,
         "CFBundleURLTypes": [{"CFBundleURLName": "ModelDesk", "CFBundleURLSchemes": ["modeldesk-agy"]}],
         "NSAppleEventsUsageDescription": "仅在你请求的桌面操作中使用 Apple 事件。",
         "NSMicrophoneUsageDescription": "用于你主动启用的语音输入。",

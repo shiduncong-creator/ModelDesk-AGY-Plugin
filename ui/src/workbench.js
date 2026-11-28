@@ -134,7 +134,7 @@
   }
 
   async function attachTask(task) {
-    const data = await call('app_get_task_logs', { task_id: task.id, limit: 20 });
+    const data = await call('app_get_task_logs', { task_id: task.id, conversation_id: task.conversation_id, limit: 20 });
     await attach([
       `ModelDesk 任务 ${task.id} · ${engines[task.engine]} · ${labels[task.status]}`,
       task.title, '工作区 ' + task.cwd, '变更文件 ' + (task.changed_files.join('、') || '无'),
@@ -184,18 +184,19 @@
     return pre;
   }
 
-  async function openTask(id, desk = null) {
+  async function openTask(task, desk = null) {
     taskDesk = desk;
-    detailTask = id;
+    detailTask = task;
     taskLog = null;
-    await loadTask(id);
+    await loadTask(task);
     schedulePoll();
   }
 
-  async function loadTask(id, quiet = false, before = null) {
+  async function loadTask(selected, quiet = false, before = null) {
     const request = ++detailRequest;
-    const data = await call('app_get_task_logs', { task_id: id, limit: 50, before });
-    if (detailTask !== id || request !== detailRequest) return;
+    const {id, conversation_id} = selected;
+    const data = await call('app_get_task_logs', { task_id: id, conversation_id, limit: 50, before });
+    if (detailTask !== selected || request !== detailRequest) return;
     const task = data.task;
     const previousTask = taskLog?.data.task;
     if (quiet && taskLog?.data.end === data.end && previousTask?.status === task.status &&
@@ -203,18 +204,18 @@
     taskLog = { data, paging: before !== null };
     const actions = el('div', undefined, 'actions');
     const command = async (action, extra = {}) => {
-      const answer = await call('app_task_action', { action, task_id: id, ...extra });
+      const answer = await call('app_task_action', { action, task_id: id, conversation_id, ...extra });
       if (answer.status === 'conflict') {
         detailTask = null;
         showDialog('续接前核对外部变更', [
           el('p', '以下文件或 Git HEAD 发生变化。请核对差异后确认续接。'),
           el('pre', answer.files.join('\n')), diffView(answer.snapshot.diff),
           button('确认续接', () => command(action, { ...extra, conflict_token: answer.conflict_token }), 'primary'),
-          button('返回任务', () => openTask(id, taskDesk)),
+          button('返回任务', () => openTask(task, taskDesk)),
         ]);
       } else {
         await refresh();
-        await openTask(id, taskDesk);
+        await openTask(task, taskDesk);
       }
     };
     if (RUNNING.has(task.status)) {
@@ -239,9 +240,9 @@
     }
     const desk = taskDesk;
     actions.append(button('Git Diff', async () => {
-      const view = await call('app_get_task_logs', { task_id: id, limit: 1, include_diff: true });
+      const view = await call('app_get_task_logs', { task_id: id, conversation_id, limit: 1, include_diff: true });
       detailTask = null;
-      showDialog('Git Diff', [diffView(view.snapshot?.diff || '暂无差异'), button('返回日志', () => openTask(id, desk))]);
+      showDialog('Git Diff', [diffView(view.snapshot?.diff || '暂无差异'), button('返回日志', () => openTask(task, desk))]);
     }));
     if (desk?.position) actions.append(button('换装', () => {
       $('detail').close();
@@ -252,6 +253,8 @@
     content.append(el('p', task.title), summaryText(
       [engines[task.engine], labels[task.status], task.cwd, task.error || task.recovery_reason].filter(Boolean).join(' · ')), actions);
     if (task.changed_files.length) content.append(el('h3', '变更文件'), el('pre', task.changed_files.join('\n')));
+    if (task.workspace_changes?.length) content.append(el('h3', '同期工作区变化 · 归属待核对'),
+      el('pre', task.workspace_changes.join('\n')));
     if (data.snapshot) {
       const snapshot = data.snapshot;
       content.append(el('h3', '中断现场'),
@@ -261,8 +264,8 @@
     }
     const logHeader = el('header', undefined, 'section-head');
     logHeader.append(el('h3', '执行日志'));
-    if (data.before) logHeader.append(button('更早', () => loadTask(id, false, data.before)));
-    if (before !== null) logHeader.append(button('回到最新', () => loadTask(id)));
+    if (data.before) logHeader.append(button('更早', () => loadTask(selected, false, data.before)));
+    if (before !== null) logHeader.append(button('回到最新', () => loadTask(selected)));
     const log = el('pre', data.text || '暂无输出');
     content.append(logHeader, log);
     const previous = $('task-log-tail');
@@ -375,7 +378,7 @@
       }
       $('detail').close();
       tell('已交给 ' + engines[engine] + ' · ' + row.id);
-      await openTask(row.id);
+      await openTask(row);
     }, 'primary');
     showDialog('转交其他 Agent 复核', [el('p', info.path), field('执行工作区', cwd),
       field('复核要求', goal), summaryText('执行端将只读查看该文件，结果可在工位任务中查看。'), submit]);
@@ -525,7 +528,7 @@
     const rows = engine === 'antigravity' ? scopedTasks() : scopedTasks().filter(task => task.engine === engine);
     const current = rows.find(task => RUNNING.has(task.status)) || rows.find(task => task.status === 'recovery_pending') ||
       rows.find(task => task.status === 'review') || rows[0];
-    if (current && !list && engine !== 'antigravity') return openTask(current.id, { engine, position });
+    if (current && !list && engine !== 'antigravity') return openTask(current, { engine, position });
     detailTask = null;
     const adapter = dashboard.adapters.find(row => row.id === engine);
     const actions = el('div', undefined, 'actions');
@@ -539,7 +542,7 @@
       adapter.version].filter(Boolean).join(' · ')));
     nodes.push(...rows.map(task => {
       const row = el('div', undefined, 'task-row');
-      const control = button(task.title || task.id, () => openTask(task.id, { engine, position }));
+      const control = button(task.title || task.id, () => openTask(task, { engine, position }));
       control.append(el('small', [labels[task.status], baseName(task.cwd)].filter(Boolean).join(' · ')));
       row.append(control);
       return row;

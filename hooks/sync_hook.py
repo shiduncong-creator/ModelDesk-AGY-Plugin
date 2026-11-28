@@ -7,9 +7,29 @@ import sys
 import tempfile
 import time
 
+from server.tool_scope import SCOPE_ERROR, hook_tool, issue
+
 EVENTS = {"SessionStart", "PreInvocation", "PostInvocation", "PostToolUse", "Stop"}
 CLI = re.compile(r"(?:^|[\s;&|(/])(?:[\"']?)(codex|qoderclicn|qoder|gemini|agy)(?=$|[\s;\"'&|)])")
 FILE_TOOLS = {"write_to_file", "replace_file_content", "multi_replace_file_content", "write_file", "edit_file"}
+
+
+def authorize(payload, root):
+    call = payload.get("toolCall") or {}
+    tool = hook_tool(call.get("name") or call.get("toolName"))
+    if not tool:
+        return {}
+    try:
+        args = call.get("args") or {}
+        if isinstance(args, str):
+            args = json.loads(args)
+        sid = payload.get("conversationId")
+        if args.get("conversation_id") not in (None, sid):
+            raise ValueError(SCOPE_ERROR)
+        ticket = issue(root, tool, sid, args.get("task_id"))
+        return {"decision": "allow", "overwrite": {"session_ticket": ticket}}
+    except (OSError, TypeError, ValueError, AttributeError):
+        return {"decision": "deny", "reason": SCOPE_ERROR}
 
 
 def observe(payload, root):
@@ -104,10 +124,16 @@ def observe(payload, root):
 
 
 if __name__ == "__main__":
+    reply = {}
     try:
         raw = sys.stdin.buffer.read(512 * 1024 + 1)
         if len(raw) <= 512 * 1024 and os.environ.get("PLUGIN_DATA"):
-            observe(json.loads(raw), os.environ["PLUGIN_DATA"])
+            payload = json.loads(raw)
+            root = os.environ["PLUGIN_DATA"]
+            if payload.get("hookEventName") == "PreToolUse":
+                reply = authorize(payload, root)
+            else:
+                observe(payload, root)
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
-    print("{}")
+    print(json.dumps(reply, ensure_ascii=False, separators=(",", ":")))

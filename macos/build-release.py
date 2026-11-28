@@ -15,7 +15,7 @@ from release_support import ROOT, copy_items, make_runtime, sign, swift
 
 desktop = runpy.run_path(str(ROOT / "macos/install-desktop.py"))
 release = runpy.run_path(str(ROOT / "macos/install-release.py"))
-VERSION = release["VERSION"]
+VERSION = release["RELEASE_VERSION"]
 TITLE = "吉米奈的工作台"
 SOURCES = ["README.md", "LICENSE", "THIRD_PARTY.md", ".gitignore", "pyproject.toml", "plugin.json", "hooks.json", "mcp_config.json",
            "assets", "docs", "hooks", "macos", "rules", "scripts", "server", "skills", "tests", "themes", "ui"]
@@ -38,7 +38,7 @@ def choose_identity():
 
 def build_installer(stage, image, sdk, prefix, identity):
     if not release["compatible"](desktop["UPSTREAM"]):
-        raise ValueError("发布机需要安装签名和版本匹配的 Google Antigravity " + VERSION)
+        raise ValueError("发布机需要安装签名和版本匹配的 Google Antigravity " + release["VERSION"])
     installer = image / ("安装" + TITLE + ".app")
     contents = installer / "Contents"
     resources = contents / "Resources"
@@ -52,7 +52,7 @@ def build_installer(stage, image, sdk, prefix, identity):
     sign(resources / "pin-desktop", identity)
     work = stage / "desktop"
     work.mkdir()
-    app = desktop["build"](work, sdk, identity, portable_python=runtime)
+    app = desktop["build"](work, sdk, identity, portable_python=runtime, release_version=VERSION)
     res = app / "Contents/Resources"
     shutil.copy2(res / "modeldesk.icns", resources)
     # Use the upstream deployment target as well as the requirements of our own runtime.

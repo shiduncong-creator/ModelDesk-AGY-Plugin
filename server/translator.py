@@ -106,11 +106,15 @@ class KeyStore:
                 else:
                     fallback[name] = key
             else:
-                self.invoke(["delete-generic-password", "-s", self.service, "-a", name])
-                if self.keychain(name):
-                    fallback[name] = ""  # Explicit deletion even when Keychain is locked.
-                else:
-                    fallback.pop(name, None)
+                if self.security.is_file():
+                    match = ["-s", self.service, "-a", name]
+                    removed = self.invoke(["delete-generic-password", *match])
+                    if removed is None or removed.returncode not in {0, 44}:
+                        raise ValueError("无法从钥匙串删除 API Key，请解锁登录钥匙串后重试")
+                    remaining = self.invoke(["find-generic-password", *match])
+                    if remaining is None or remaining.returncode != 44:
+                        raise ValueError("无法确认钥匙串中的 API Key 已删除，请解锁登录钥匙串后重试")
+                fallback.pop(name, None)
             if fallback or self.path.exists():
                 atomic_json(self.path, fallback)
         return self.mask(key)

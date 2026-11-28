@@ -7,8 +7,10 @@ from urllib.error import HTTPError
 import unittest
 from unittest.mock import patch
 
+from mcp.server.fastmcp.exceptions import ToolError
 from server.main import create_server
 from server.storage import Store
+from server.tool_scope import issue
 from server.translator import KeyStore, PRESETS, Translator, chat_endpoint, complete
 
 from .support import register, sandbox
@@ -167,6 +169,8 @@ class TranslatorTest(unittest.TestCase):
                 saved["key"] = text.split()[-1]
             if command[0] == "delete-generic-password":
                 saved.clear()
+            if command[0] == "find-generic-password" and not saved:
+                return subprocess.CompletedProcess(command, 44)
             return subprocess.CompletedProcess(command, 0, stdout=saved.get("key", ""), stderr="")
 
         with patch.object(keychain, "invoke", side_effect=fake):
@@ -176,6 +180,21 @@ class TranslatorTest(unittest.TestCase):
             keychain.set("gpt-6-luna", "")
             self.assertEqual(keychain.get("gpt-6-luna"), "")
         self.assertNotIn(MOCK_KEY, repr([command for command, _ in calls]))
+
+    def test_locked_keychain_never_reports_successful_key_removal(self):
+        self.translator.keys.set("gpt-6-luna", MOCK_KEY)
+        keys = KeyStore(self.store)
+        for response in (None, subprocess.CompletedProcess([], 36)):
+            with patch.object(keys, "invoke", return_value=response), self.assertRaisesRegex(ValueError, "钥匙串"):
+                keys.set("gpt-6-luna", "")
+            self.assertEqual(keys.get("gpt-6-luna"), MOCK_KEY)
+        with patch.object(keys, "invoke", side_effect=[subprocess.CompletedProcess([], 0),
+                                                       subprocess.CompletedProcess([], 0)]):
+            with self.assertRaisesRegex(ValueError, "无法确认"):
+                keys.set("gpt-6-luna", "")
+        with patch.object(keys, "invoke", return_value=subprocess.CompletedProcess([], 44)):
+            keys.set("gpt-6-luna", "")
+            self.assertEqual(keys.get("gpt-6-luna"), "")
 
 
 class TranslationToolsTest(unittest.IsolatedAsyncioTestCase):
@@ -199,7 +218,10 @@ class TranslationToolsTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(translated.structuredContent["saved_path"], str(workspace / "guide.zh.md"))
             self.assertIn("Hello English", (workspace / "guide.zh.md").read_text())
             self.assertIn("你好 英文", (workspace / "guide.zh.md").read_text())
-            visible = await server.call_tool("translate_text", {"path": str(path)})
+            with self.assertRaisesRegex(ToolError, "宿主授权"):
+                await server.call_tool("translate_text", {"path": str(path)})
+            ticket = issue(store.root, "translate_text", "test-conversation")
+            visible = await server.call_tool("translate_text", {"path": str(path), "session_ticket": ticket})
             self.assertEqual(visible.content[0].text, "你好 英文")
             self.assertNotIn("Hello English", visible.model_dump_json())
 

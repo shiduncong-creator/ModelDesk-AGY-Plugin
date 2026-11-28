@@ -16,6 +16,7 @@ from .deliverables import Deliverables, available_editors, bounded_text, unique_
 from .storage import Store, project_root
 from .task_runner import OPEN_STATES, Runner
 from .thought_stream import ThoughtStream
+from .tool_scope import take
 from .translator import GEMINI_API, PRESETS, Translator, chat_endpoint
 from .usage import Usage
 
@@ -145,8 +146,8 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
             selected = [t for t in tasks if t["conversation_id"] == sid or t["status"] in OPEN_STATES]
             selected += [t for t in tasks[:15] if t not in selected]
         else:
-            selected = tasks[:15]
-        rows = [runner.public(t) for t in selected[:60]]
+            selected = [task for task in tasks if sid and task["conversation_id"] == sid][:15]
+        rows = [runner.public(t, include_workspace_changes=extended) for t in selected[:60]]
         state = {"session": {"id": sid, "title": session.get("title"), "model": session.get("modelName"),
                              "read_only": bool(session.get("indexed_only")),
                              "status": session.get("invocation_status"),
@@ -165,10 +166,21 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
         return runner.public(runner.dispatch(engine, prompt, cwd, conversation_id, declared_files,
                                              write, transport, model, timeout))
 
+    def model_scope(tool, ticket, *, task_id=None, conversation_id=None):
+        sid = take(store.root, ticket, tool, task_id=task_id, requested=conversation_id)
+        if task_id is not None:
+            runner.owned_task(task_id, sid)
+        return sid
+
     @server.tool(meta=None if native_desktop else WORKBENCH_META)
-    async def open_workbench(conversation_id: str | None = None) -> CallToolResult:
+    async def open_workbench(conversation_id: str | None = None, session_ticket: str | None = None) -> CallToolResult:
         """打开 ModelDesk 工作台，查看会话、项目与任务摘要。"""
-        state = await asyncio.to_thread(dashboard, conversation_id)
+        if session_ticket is None and conversation_id is None:
+            # The host can also open the companion UI outside a model turn.
+            state = {"session": {"id": None, "workspaces": []}, "tasks": []}
+        else:
+            sid = await asyncio.to_thread(model_scope, "open_workbench", session_ticket, conversation_id=conversation_id)
+            state = await asyncio.to_thread(dashboard, sid)
         if native_desktop:
             return result(state, "工坊和实时翻译在当前聊天旁，上下文在输入框上方。", model_visible=True)
         return result(state, f"已打开 ModelDesk 工作台，近期任务 {len(state['tasks'])} 项。", model_visible=True)
@@ -177,28 +189,37 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
     async def dispatch_cli_agent(engine: str, prompt: str, cwd: str | None = None,
                                  conversation_id: str | None = None, declared_files: list[str] | None = None,
                                  write: bool = True, transport: str | None = None, model: str | None = None,
-                                 timeout: int = 1800) -> CallToolResult:
+                                 timeout: int = 1800, session_ticket: str | None = None) -> CallToolResult:
         """在已注册工作区明确派单给 codex、qoder 或 gemini。"""
-        row = await asyncio.to_thread(dispatch, engine, prompt, cwd, conversation_id, declared_files,
+        sid = await asyncio.to_thread(model_scope, "dispatch_cli_agent", session_ticket, conversation_id=conversation_id)
+        row = await asyncio.to_thread(dispatch, engine, prompt, cwd, sid, declared_files,
                                       write, transport, model, timeout)
         return result(row, f"任务 {row['id']} · {row['status']}", model_visible=True)
 
     @server.tool(meta=STRIP_META)
     async def resume_cli_task(task_id: str, mode: str = "native", follow_up_prompt: str = "",
-                              confirmed: bool = False, conflict_token: str | None = None) -> CallToolResult:
+                              confirmed: bool = False, conflict_token: str | None = None,
+                              session_ticket: str | None = None) -> CallToolResult:
         """续接原会话。无会话 ID 时先读取现场，再经用户确认执行 checkpoint。"""
+        await asyncio.to_thread(model_scope, "resume_cli_task", session_ticket, task_id=task_id)
         row = await asyncio.to_thread(runner.resume, task_id, mode, follow_up_prompt, confirmed, conflict_token)
         if row["status"] in {"conflict", "confirmation_required"}:
-            row["task"] = runner.public(await asyncio.to_thread(runner.read, task_id))
+            task = await asyncio.to_thread(runner.read, task_id)
+            row["task"] = runner.public(task)
             row["resume_mode"] = mode
+            if row["status"] == "conflict":
+                row["conflict_count"] = len(row["files"])
+                known = {"Git HEAD", *task["declared_files"], *task["changed_files"]}
+                row["files"] = [path for path in row["files"] if path in known]
         return result(row, f"任务 {task_id} · {row['status']}", model_visible=True)
 
     @server.tool()
-    async def get_cli_task_status(task_id: str | None = None) -> CallToolResult:
-        """查询单项任务及日志尾部，或列出最近任务。主模型独立核验通过后调用 accept_cli_task。"""
+    async def get_cli_task_status(task_id: str | None = None, session_ticket: str | None = None) -> CallToolResult:
+        """查询当前会话的任务及日志。主模型独立核验通过后调用 accept_cli_task。"""
+        sid = await asyncio.to_thread(model_scope, "get_cli_task_status", session_ticket, task_id=task_id)
         await asyncio.to_thread(runner.reconcile)
         if task_id:
-            data = await asyncio.to_thread(runner.logs, task_id, 20)
+            data = await asyncio.to_thread(runner.logs, task_id, 20, include_workspace_changes=False)
             data["text"] = data["text"][-40000:]
             task = data["task"]
             message = f"任务 {task_id} · {task['status']}"
@@ -206,21 +227,26 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
                 message += (f"。派单会话 ID 为 {task['conversation_id']}。独立核对交付和验证结果通过后，"
                             "调用 accept_cli_task，传入任务 ID、派单会话 ID 和验证证据。")
             return result(data, message, model_visible=True)
-        rows = [runner.public(t) for t in runner.rows()[:30]]
+        rows = [runner.public(task) for task in runner.rows() if task["conversation_id"] == sid][:30]
         return result({"tasks": rows}, f"近期任务 {len(rows)} 项。", model_visible=True)
 
     @server.tool()
-    async def accept_cli_task(task_id: str, conversation_id: str, evidence: str) -> CallToolResult:
+    async def accept_cli_task(task_id: str, conversation_id: str, evidence: str,
+                              session_ticket: str | None = None) -> CallToolResult:
         """主模型已独立核对交付并确认验收通过时登记结案。传入派单会话 ID 和实际检查及结果。"""
+        sid = await asyncio.to_thread(model_scope, "accept_cli_task", session_ticket, task_id=task_id,
+                                      conversation_id=conversation_id)
         evidence = evidence.strip()
         if not conversation_id.strip() or not 1 <= len(evidence) <= 4000:
             raise ValueError("请提供派单会话 ID 和不超过 4000 字的非空验收证据")
-        row = await asyncio.to_thread(runner.review, task_id, True, conversation_id=conversation_id, evidence=evidence)
+        row = await asyncio.to_thread(runner.review, task_id, True, conversation_id=sid, evidence=evidence)
         return result(row, f"任务 {task_id} · 已验收", model_visible=True)
 
     @server.tool()
-    async def cancel_cli_task(task_id: str, pause: bool = False) -> CallToolResult:
+    async def cancel_cli_task(task_id: str, pause: bool = False,
+                              session_ticket: str | None = None) -> CallToolResult:
         """停止外部 CLI。暂停会保留中断现场以便续接。"""
+        await asyncio.to_thread(model_scope, "cancel_cli_task", session_ticket, task_id=task_id)
         row = await asyncio.to_thread(runner.stop, task_id, pause)
         return result(row, "已登记暂停请求。" if pause else "已登记终止请求。", model_visible=True)
 
@@ -266,9 +292,13 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
 
     @server.tool()
     async def translate_text(text: str = "", path: str | None = None, target: str = "auto", preset: str | None = None,
-                             technical: bool = True, conversation_id: str | None = None) -> CallToolResult:
+                             technical: bool = True, conversation_id: str | None = None,
+                             session_ticket: str | None = None) -> CallToolResult:
         """通过用户配置的独立 API 翻译文本或文件。模型回包只包含译文。"""
-        data = await asyncio.to_thread(translate, text, path, target, preset, technical, False, conversation_id)
+        sid = None
+        if path or conversation_id is not None or session_ticket is not None:
+            sid = await asyncio.to_thread(model_scope, "translate_text", session_ticket, conversation_id=conversation_id)
+        data = await asyncio.to_thread(translate, text, path, target, preset, technical, False, sid)
         return result({k: data[k] for k in ("target", "model", "chunks")}, data["translation"], model_visible=True)
 
     @server.tool(meta=APP_ONLY)
@@ -320,7 +350,8 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
 
     @server.tool(meta=APP_ONLY)
     async def app_get_task_logs(task_id: str, limit: int = 50, before: int | None = None,
-                                include_diff: bool = False) -> CallToolResult:
+                                include_diff: bool = False, conversation_id: str | None = None) -> CallToolResult:
+        await asyncio.to_thread(runner.owned_task, task_id, conversation_id)
         await asyncio.to_thread(runner.reconcile)
         return result(await asyncio.to_thread(runner.logs, task_id, limit, before, include_diff))
 
@@ -336,6 +367,7 @@ def create_server(data_dir, *, services=None, mask_key_details=True):
                                                   write, transport, model, timeout))
         if not task_id:
             raise ValueError("需要任务 ID")
+        await asyncio.to_thread(runner.owned_task, task_id, conversation_id)
         if action in {"native", "checkpoint"}:
             return result(await asyncio.to_thread(runner.resume, task_id, action, prompt, confirmed, conflict_token))
         if action in {"pause", "cancel"}:

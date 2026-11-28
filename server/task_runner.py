@@ -65,7 +65,15 @@ def workspace_snapshot(cwd, declared=(), private_root=None, compare_head=None):
 
 def changes_since(before, after):
     return sorted(path for path in before.keys() | after.keys()
-                  if before.get(path) != after.get(path))
+                  if before.get(path) != after.get(path) or
+                  (path in before) != (path in after))
+
+
+def classify_changes(row, after):
+    delta = set(changes_since(row["baseline"], after))
+    evidence = row.get("observed_file_stamps", {})
+    reported = {name for name in delta if name in evidence and evidence[name] == after.get(name)}
+    return sorted(reported), sorted(delta - reported)
 
 
 def tail(file, limit=50, before=None):
@@ -115,7 +123,6 @@ class ProbeCache:
 class Runner:
     def __init__(self, store, adapters=None):
         self.store = store
-        self.task_scoped_diffs = False
         self.adapters = ADAPTERS if adapters is None else adapters
         self.probes = ProbeCache(self.adapters)
         self.children = {}
@@ -143,10 +150,24 @@ class Runner:
                     all(baseline.get(name) == stamp for name, stamp in interrupted.items()) and
                     DIRECTORY_REJECTION in tail(folder / "output.log", 4)["text"].splitlines()):
                 row.update(status="failed", changed_files=[], recovery_reason=None, error=DIRECTORY_ERROR)
+        if "changed_files" in row and "workspace_changes" not in row:
+            # Old snapshots combined tool events with unrelated working tree differences.
+            legacy = set(row["changed_files"])
+            reported = legacy.intersection(row.get("observed_files", []))
+            row.update(changed_files=sorted(reported), workspace_changes=sorted(legacy - reported))
         return row
 
     def read(self, task_id):
         return self.read_record(self.folder(task_id))
+
+    def owned_task(self, task_id, conversation_id):
+        try:
+            row = self.read(task_id)
+        except ValueError:
+            row = {}
+        if not conversation_id or row.get("conversation_id") != conversation_id:
+            raise ValueError("任务不属于当前会话")
+        return row
 
     def rows(self):
         result = []
@@ -224,7 +245,8 @@ class Runner:
         head, baseline = workspace_snapshot(cwd, declared, self.store.root)
         row = dict(id=task_id, engine=engine, status="queued", prompt=prompt, cwd=cwd,
                    conversation_id=state.get("conversationId"), pid=None, pgid=None, native_session_id=None,
-                   git_head_before=head, declared_files=declared, changed_files=[], observed_files=[],
+                   git_head_before=head, declared_files=declared, changed_files=[], workspace_changes=[],
+                   observed_files=[], observed_file_stamps={},
                    created_at=now, updated_at=now, last_heartbeat_at=None, exit_code=None, error=None,
                    recovery_reason=None, baseline=baseline, transport=transport, model=model, write=write,
                    timeout=timeout, attempt=0, mode="start", run_prompt=prompt, plugin_data=str(self.store.root))
@@ -258,23 +280,25 @@ class Runner:
                 str(self.store.root)]
 
     def fail_start(self, folder, row, error):
-        self.persist(folder, updated(row, status="failed", changed_files=[], error=error,
+        self.persist(folder, updated(row, status="failed", changed_files=[], workspace_changes=[], error=error,
                                      recovery_reason=None, finished_at=time.time()))
 
     def interrupt(self, folder, row, reason, *, startup_error=None):
         head, stamps = workspace_snapshot(row["cwd"], row["declared_files"] + row.get("observed_files", []),
                                           self.store.root, row["git_head_before"])
-        changed = sorted(set(changes_since(row["baseline"], stamps)) | set(row.get("observed_files", [])))
+        changed, workspace_changes = classify_changes(row, stamps)
         if startup_error and not changed and not row.get("native_session_id"):
             self.fail_start(folder, row, startup_error)
             return
-        watched = set(changed) | set(row["declared_files"])
+        watched = set(changed) | set(workspace_changes) | set(row["declared_files"])
         self.persist(folder, updated(row, status="recovery_pending", changed_files=changed,
+                                     workspace_changes=workspace_changes,
                                      recovery_reason=reason, interrupted_head=head,
                                      interrupted_files={name: stamps.get(name) for name in sorted(watched)}))
 
     def conflicts(self, row):
-        head, current = workspace_snapshot(row["cwd"], row["declared_files"] + row["changed_files"], self.store.root)
+        watched = row["declared_files"] + row["changed_files"] + row.get("workspace_changes", [])
+        head, current = workspace_snapshot(row["cwd"], watched, self.store.root)
         prior = row.get("interrupted_files", {})
         stamps = {name: current.get(name) for name in prior}
         names = [name for name, stamp in stamps.items() if stamp != prior[name]]
@@ -363,37 +387,32 @@ class Runner:
         args = [row["git_head_before"]] if row.get("git_head_before") else ["--cached"]
         status = git_status(cwd)
         scope = Scope({"workspacePaths": [cwd]}, self.store.root)
-        paths = ["."]
-        if self.task_scoped_diffs:
-            paths = []
-            for name in dict.fromkeys(row.get("declared_files", []) + row["changed_files"] + row.get("observed_files", [])):
-                try:
-                    path = scope.resolve(name, exists=False)
-                    if not path.is_dir():
-                        paths.append(str(path))
-                except (OSError, ValueError):
-                    pass
-            allowed = set(paths)
-            status = {name: value for name, value in status.items() if name in allowed}
+        paths = []
+        for name in row["changed_files"]:
+            try:
+                path = scope.resolve(name, exists=False, direct=True)
+                evidence = row.get("observed_file_stamps", {})
+                if not path.is_dir() and name in evidence and file_stamp(path) == evidence[name]:
+                    paths.append(str(path))
+            except (OSError, ValueError):
+                pass
+        allowed = set(paths)
+        status = {name: value for name, value in status.items() if name in allowed}
         diff = git(cwd, "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", *args, "--", *paths).stdout if paths else b""
         untracked_patches = []
-        for name in row["changed_files"][:12]:
-            try:
-                path = scope.resolve(name, exists=False)
-            except ValueError:
-                continue
-            if path.is_file() and status.get(str(path)) == "??":
-                untracked_patches.append(Deliverables.diff(path)[:8000])
+        for name in paths[:12]:
+            if status.get(name) == "??":
+                untracked_patches.append(Deliverables.diff(Path(name))[:8000])
         return {"git_head_before": row["git_head_before"], "git_head_now": current_head,
                 "git_status": dict(list(status.items())[:100]),
                 "diff": (diff[:48000].decode("utf-8", "replace") + "\n".join(untracked_patches))[:64000],
                 "changed_files": row["changed_files"][:100],
                 "log": tail(self.folder(row["id"]) / "output.log", 50)["text"][-28000:]}
 
-    def logs(self, task_id, limit=50, before=None, include_diff=False):
+    def logs(self, task_id, limit=50, before=None, include_diff=False, *, include_workspace_changes=True):
         row = self.read(task_id)
         output = tail(self.folder(task_id) / "output.log", limit, before)
-        output["task"] = self.public(row)
+        output["task"] = self.public(row, include_workspace_changes=include_workspace_changes)
         if row.get("review_evidence"):
             output["review_evidence"] = row["review_evidence"]
         if include_diff or row["status"] == "recovery_pending" and before is None:
@@ -401,13 +420,16 @@ class Runner:
         return output
 
     @staticmethod
-    def public(row):
+    def public(row, *, include_workspace_changes=False):
         keys = ("id", "engine", "status", "cwd", "conversation_id", "native_session_id", "created_at",
                 "updated_at", "exit_code", "error", "recovery_reason", "stop_reason", "write", "transport",
                 "last_heartbeat_at", "started_at", "orphaned")
-        return {**{key: row.get(key) for key in keys}, "title": row["prompt"].splitlines()[0][:120],
+        data = {**{key: row.get(key) for key in keys}, "title": row["prompt"].splitlines()[0][:120],
                 "declared_files": [p[:512] for p in row["declared_files"][:12]],
                 "changed_files": [p[:512] for p in row["changed_files"][:12]]}
+        if include_workspace_changes:
+            data["workspace_changes"] = [p[:512] for p in row.get("workspace_changes", [])[:12]]
+        return data
 
 
 def work(runner, task_id, attempt):
@@ -504,9 +526,13 @@ def work(runner, task_id, attempt):
                                     current["recovery_guard"] = request_identity(row, session)
                         scope = Scope({"workspacePaths": [row["cwd"]]}, runner.store.root)
                         observed = set(current["observed_files"])
+                        stamps = current.setdefault("observed_file_stamps", {})
                         for name in paths:
                             try:
-                                observed.add(str(scope.resolve(name, exists=False).relative_to(row["cwd"])))
+                                path = scope.resolve(name, exists=False, direct=True)
+                                relative = str(path.relative_to(row["cwd"]))
+                                observed.add(relative)
+                                stamps[relative] = file_stamp(path)
                             except ValueError:
                                 pass
                         current["observed_files"] = sorted(observed)
@@ -540,9 +566,9 @@ def work(runner, task_id, attempt):
             else:
                 _, after = workspace_snapshot(current["cwd"], current["declared_files"] + current["observed_files"],
                                               runner.store.root, current["git_head_before"])
-                files = set(changes_since(current["baseline"], after)) | set(current["observed_files"])
-                runner.persist(folder, updated(current, status="review" if files or current["write"] else "completed",
-                                               changed_files=sorted(files)))
+                reported, workspace_changes = classify_changes(current, after)
+                runner.persist(folder, updated(current, status="review" if reported or current["write"] else "completed",
+                                               changed_files=reported, workspace_changes=workspace_changes))
 
 
 if __name__ == "__main__":
