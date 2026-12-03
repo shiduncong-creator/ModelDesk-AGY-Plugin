@@ -1,12 +1,14 @@
 """Independent OpenAI-compatible translation and private provider settings."""
 
 from concurrent.futures import ThreadPoolExecutor
+from gzip import GzipFile
 from http.client import HTTPException
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 import subprocess
-from time import monotonic
+from time import monotonic, sleep, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -31,6 +33,7 @@ GEMINI_API = "gemini-agent"
 SERVICE = "org.modeldesk.agy-plugin.translator"
 KEY_PATTERN = re.compile(r"[A-Za-z0-9._~+/=:-]{4,4096}\Z")
 LIMIT = 512 * 1024
+REPLY_LIMIT = 2 * 1024 * 1024
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*$")
 INLINE = re.compile(r"(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)")
@@ -143,15 +146,66 @@ def api_error_hint(error):
     return "服务端拒绝了请求参数"
 
 
-def complete(base_url, model, key, messages, timeout=55, *, keyless_local=False, max_tokens=None):
+class ReplyError(ValueError):
+    def __init__(self, reason, message, *, retryable=False):
+        super().__init__(message)
+        self.reason = reason
+        self.retryable = retryable
+
+
+def reply_text(raw, encoding):
+    if len(raw) > REPLY_LIMIT:
+        raise ReplyError("too_large", "API 回包超出大小限制")
+    if encoding == "gzip":
+        try:
+            with GzipFile(fileobj=BytesIO(raw)) as stream:
+                raw = stream.read(REPLY_LIMIT + 1)
+        except (OSError, EOFError, ValueError):
+            raise ReplyError("invalid_gzip", "API 返回了损坏的压缩回包", retryable=True) from None
+        if len(raw) > REPLY_LIMIT:
+            raise ReplyError("too_large", "API 回包超出大小限制")
+    try:
+        data = json.loads(raw)
+    except UnicodeError:
+        raise ReplyError("invalid_unicode", "API 回包包含无效的 Unicode 编码", retryable=True) from None
+    except ValueError:
+        raise ReplyError("invalid_json", "API 回包无法解析为 JSON", retryable=True) from None
+    if isinstance(data, dict) and data.get("error") is not None:
+        error = data["error"]
+        if isinstance(error, dict) and error.get("code") in ("content_filter", "content_policy_violation"):
+            raise ReplyError("refused", "翻译服务拒绝处理这段内容")
+        raise ReplyError("error_envelope", "API 在成功状态中返回了错误对象")
+    choices = data.get("choices") if isinstance(data, dict) else None
+    if not isinstance(choices, list) or not choices:
+        raise ReplyError("missing_choices", "API 回包缺少翻译候选项 choices", retryable=True)
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else None
+    if not isinstance(message, dict):
+        raise ReplyError("missing_message", "API 回包缺少翻译消息 message", retryable=True)
+    if message.get("refusal") or first.get("finish_reason") == "content_filter":
+        raise ReplyError("refused", "翻译服务拒绝处理这段内容")
+    if "content" not in message:
+        raise ReplyError("missing_content", "API 回包缺少译文字段 content", retryable=True)
+    text = message["content"]
+    if isinstance(text, list):
+        if not all(isinstance(part, dict) and part.get("type") == "text"
+                   and isinstance(part.get("text"), str) for part in text):
+            raise ReplyError("invalid_content", "API 返回了不支持的译文内容类型")
+        text = "".join(part["text"] for part in text)
+    if not isinstance(text, str) or not text.strip():
+        raise ReplyError("empty_content", "API 返回空译文", retryable=True)
+    return text
+
+
+def complete(base_url, model, key, messages, timeout=55, *, keyless_local=False, max_tokens=None, diagnostic=None):
     endpoint = chat_endpoint(base_url)
     local = urlsplit(endpoint).hostname in LOOPBACK
     if not key and not (keyless_local and local):
         raise ValueError("请先在设置中保存对应的 API Key")
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
     if key:
         headers["Authorization"] = f"Bearer {key}"
-    payload = {"model": model, "messages": messages}
+    payload = {"model": model, "messages": messages, "stream": False}
     if max_tokens is not None:
         field = "max_completion_tokens" if urlsplit(endpoint).hostname == "api.openai.com" else "max_tokens"
         payload[field] = max_tokens
@@ -160,24 +214,39 @@ def complete(base_url, model, key, messages, timeout=55, *, keyless_local=False,
     handlers = [RejectRedirects()]
     if local:
         handlers.append(ProxyHandler({}))
-    try:
-        with build_opener(*handlers).open(request, timeout=timeout) as response:
-            raw = response.read(2 * 1024 * 1024 + 1)
-        if len(raw) > 2 * 1024 * 1024:
-            raise ValueError("API 回包超出大小限制")
-        text = json.loads(raw)["choices"][0]["message"]["content"]
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError("API 返回空文本")
-        return text.replace(key, "[已脱敏]") if len(key) >= 4 else text
-    except HTTPError as exc:
-        with exc:
-            hint = api_error_hint(exc)
-        suffix = "，" + hint if hint else ""
-        raise ValueError(f"API 请求失败（HTTP {exc.code}）{suffix}") from None
-    except (URLError, TimeoutError, OSError):
-        raise ValueError("API 连接失败或超时") from None
-    except (KeyError, IndexError, TypeError, UnicodeError, json.JSONDecodeError):
-        raise ValueError("API 回包不符合 Chat Completions 格式") from None
+    deadline = monotonic() + timeout
+    for attempt in (1, 2):
+        attempt_timeout = timeout if attempt == 1 else max(.1, deadline - monotonic())
+        try:
+            with build_opener(*handlers).open(request, timeout=attempt_timeout) as response:
+                metadata = getattr(response, "headers", {})
+                encoding = metadata.get("Content-Encoding", "").strip().lower()
+                status = getattr(response, "status", 200)
+                try:
+                    raw = response.read(REPLY_LIMIT + 1)
+                except HTTPException:
+                    raise ReplyError("truncated", "API 回包提前中断", retryable=True) from None
+            text = reply_text(raw, encoding)
+            return text.replace(key, "[已脱敏]") if len(key) >= 4 else text
+        except ReplyError as exc:
+            if diagnostic is not None:
+                mime = metadata.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                rid = metadata.get("X-Request-Id", "")
+                diagnostic({"reason": exc.reason, "attempt": attempt, "http": status,
+                            "content_type": mime if mime in {"application/json", "text/html",
+                                "text/event-stream", "text/plain", "application/octet-stream"} else "other",
+                            "request_id": rid if re.fullmatch(r"req_[0-9a-f]{16,64}", rid) else None,
+                            "compression": "gzip" if encoding == "gzip" else None})
+            if not exc.retryable or attempt == 2 or deadline - monotonic() < 1:
+                raise
+            sleep(.3)
+        except HTTPError as exc:
+            with exc:
+                hint = api_error_hint(exc)
+            suffix = "，" + hint if hint else ""
+            raise ValueError(f"API 请求失败（HTTP {exc.code}）{suffix}") from None
+        except (URLError, TimeoutError, OSError):
+            raise ValueError("API 连接失败或超时") from None
 
 
 def blocks(text, technical):
@@ -260,11 +329,17 @@ class Translator:
             raise ValueError("请先在设置中保存对应的 API Key")
         return key
 
-    @staticmethod
-    def send(config, key, messages, **options):
+    def record_reply_error(self, detail):
+        try:
+            atomic_json(self.store.root / "translation_reply_error.json", {**detail, "time": time()})
+        except OSError:
+            pass
+
+    def send(self, config, key, messages, **options):
         if config.get("keyless_local"):
             options["keyless_local"] = True
-        return complete(config["base_url"], config["model"], key, messages, **options)
+        return complete(config["base_url"], config["model"], key, messages,
+                        diagnostic=self.record_reply_error, **options)
 
     def test_connection(self, preset=None):
         started = monotonic()

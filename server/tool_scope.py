@@ -1,5 +1,6 @@
 """Transfer a single host-authorized model tool call across the local MCP pipe."""
 
+import json
 import os
 import re
 import time
@@ -14,6 +15,7 @@ MODEL_TOOLS = frozenset({
 })
 TOKEN = re.compile(r"[0-9a-f]{64}\Z")
 PREFIX = re.compile(r"mcp_modeldesk[-_]workbench_(?:modeldesk_workbench_)?")
+WRAPPED_SERVERS = {"modeldesk-workbench_modeldesk_workbench", "modeldesk_workbench_modeldesk_workbench"}
 LIFETIME = 600  # Allow a user to respond to the host's tool approval prompt.
 SCOPE_ERROR = "当前会话的宿主授权缺失或已过期，请从原会话重新执行。"
 
@@ -24,6 +26,24 @@ def hook_tool(name):
     match = PREFIX.match(name)
     tool = name[match.end():] if match else ""
     return tool if tool in MODEL_TOOLS else None
+
+
+def wrapped_tool(server, tool):
+    # The host also serializes the wrapper's string parameters as JSON strings.
+    values = []
+    for value in (server, tool):
+        if not isinstance(value, str):
+            return None
+        if value.startswith('"'):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return None
+        if not isinstance(value, str):
+            return None
+        values.append(value)
+    server, tool = values
+    return tool if server in WRAPPED_SERVERS and tool in MODEL_TOOLS else None
 
 
 def issue(root, tool, conversation_id, task_id=None):

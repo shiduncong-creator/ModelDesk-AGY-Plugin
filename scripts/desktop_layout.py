@@ -4,10 +4,10 @@ import json
 from pathlib import Path
 
 if __package__:
-    from .desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, bind_runtime, host_symbols
+    from .desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, V237_GREETING, V237_MOUNT, bind_runtime, host_symbols
     from .desktop_thoughts import integrate_thoughts
 else:
-    from desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, bind_runtime, host_symbols
+    from desktop_runtime235 import V2352_GREETING, V236_GREETING, V236_MOUNT, V237_GREETING, V237_MOUNT, bind_runtime, host_symbols
     from desktop_thoughts import integrate_thoughts
 
 
@@ -32,6 +32,7 @@ def modern_layout(code):
         'function iqd(){var a=Zj().runtimeEnvironment.userCohort==="google",b=uK()?.homeGreetingMark',
         V2352_GREETING,
         V236_GREETING,
+        V237_GREETING,
     ]
     found = [index for index, signature in enumerate(signatures) if code.count(signature) == 1]
     if len(found) != 1:
@@ -39,7 +40,7 @@ def modern_layout(code):
     return found[0] != 0
 
 
-def localized_host(code, modern, replace_one, *, current=False):
+def localized_host(code, modern, replace_one, *, current=False, v237=False):
     home = "hqd" if modern else "vid"
     value, args = ("d", "f,h") if current else ("b", "c,f")
     greeting = f'{value}={home}({args});'
@@ -56,7 +57,9 @@ def localized_host(code, modern, replace_one, *, current=False):
     value = 'y' if modern else 'x'
     code = replace_one(code, items, items.replace('items:'+value, f'items:modelDeskGreetingItems({value})'))
     row, editing, title, ref = ("NX", "fd", "gd", "Ab") if modern else ("xY", "xc", "Nb", "ac")
-    if current:
+    if v237:
+        editing, title, ref = "qd", "je", "nb"
+    elif current:
         editing, title, ref = "ed", "Bd", "tb"
     field = f'E.createElement({row},{{isEditing:{editing},editValue:{title},inputRef:{ref}'
     code = replace_one(code, field, field.replace('editValue:'+title, f'editValue:{editing}?{title}:window.ModelDeskLocale.conversationTitle({title})'))
@@ -78,7 +81,8 @@ def localized_host(code, modern, replace_one, *, current=False):
     if current:
         project = 'w'
     project_row = f'key:{project}.uri,text:{project}.name,onClick:'
-    project_menu = 'text:b??"Project",' + ('veIndex:ihc("project"),' if current else '')
+    indexer = "Dic" if v237 else "ihc"
+    project_menu = 'text:b??"Project",' + (f'veIndex:{indexer}("project"),' if current else '')
     automation_name = '`this ${' + ('z' if current else 'A') + '.lowercase}`'
     for old, new in (
         (project_row, project_row.replace('onClick:', 'className:"md-user-label",onClick:')),
@@ -95,25 +99,27 @@ def localized_host(code, modern, replace_one, *, current=False):
     code = replace_one(code, empty_labels, 'label:window.ModelDeskLocale.chrome('+empty_labels[len("label:"):]+')')
     archived = 'jb=H?`${gb} (Archived)`:gb,Yb=NL()' if modern else 'Ia=y?`${Pa} (Archived)`:Pa,Va=fL()'
     title = 'gb' if modern else 'Pa'
-    if current:
+    if v237:
+        archived, title = 'eb=H?`${ob} (Archived)`:ob,Db=NL()', 'ob'
+    elif current:
         archived, title = 'ob=H?`${kb} (Archived)`:kb,Qb=NL()', 'kb'
     translated = f'window.ModelDeskLocale.chrome({title})'
     code = replace_one(code, archived, archived.replace(title, translated).replace(" (Archived)", "（已归档）"))
     return code
 
 
-def workshop_overview(code, modern, replace_one, symbols, *, current=False):
+def workshop_overview(code, modern, patch, symbols, *, current=False, v237=False):
     # The native "has content" probe opens Overview as soon as a task appears.
     # The workshop owns the default space; the title-bar button and keyboard
     # shortcut still update the shared per-conversation open state.
     state, toggle = ('O', 'r') if modern else ('R', 't')
     allowed, hovered = ('J', 'I') if current else ('I', 'J')
-    code = replace_one(code, f'{state}={allowed}&&q===!0||q!==!1&&(M||{hovered})', state+'=q===!0')
-    code = replace_one(code, f'{state}?(v(void 0),(M||q===!0)&&{toggle}(!1)):(M||{allowed})&&{toggle}(!0)',
+    code = patch(code, f'{state}={allowed}&&q===!0||q!==!1&&(M||{hovered})', state+'=q===!0')
+    code = patch(code, f'{state}?(v(void 0),(M||q===!0)&&{toggle}(!1)):(M||{allowed})&&{toggle}(!0)',
                        f'{state}?(v(void 0),{toggle}(!1)):{toggle}(!0)')
     # Discard the old restored Overview flag at hydration, leaving the rest of
     # the pane/session restore path and any manual clicks in this window intact.
-    code = replace_one(code, 'b.payload.overviewPanelOpen&&(a.overviewPanelOpen={...b.payload.overviewPanelOpen,...a.overviewPanelOpen});', '')
+    code = patch(code, 'b.payload.overviewPanelOpen&&(a.overviewPanelOpen={...b.payload.overviewPanelOpen,...a.overviewPanelOpen});', '')
 
     # Use the native component props for fixed chrome. Task summaries, filenames,
     # server-defined section titles and third-party plugin labels remain verbatim.
@@ -125,22 +131,23 @@ def workshop_overview(code, modern, replace_one, symbols, *, current=False):
     end = code.index(symbols(';function ' + ('zmd' if modern else 'Ted') + '()'), start)
     rows = code[start:end]
     for text in ('Overview', 'Review', 'Files', 'Terminal', 'Plugins'):
-        rows = replace_one(rows, 'label:' + json.dumps(text), 'label:' + chrome(text))
+        rows = patch(rows, 'label:' + json.dumps(text), 'label:' + chrome(text))
     code = code[:start] + rows + code[end:]
-    breakpoint = 'D' if current else 'C' if modern else 'B'
+    breakpoint = 'E' if v237 else 'D' if current else 'C' if modern else 'B'
     aria = f'"aria-label":{breakpoint}==="small"?"Overview":void 0'
-    code = replace_one(code, aria, aria.replace('"Overview"', chrome('Overview')))
+    patch_aria = replace_one if v237 else patch
+    code = patch_aria(code, aria, aria.replace('"Overview"', chrome('Overview')))
     for name, title in [('subagents', 'Subagents'), ('sideQuestions', 'Side Questions'), ('backgroundTasks', 'Background Tasks'),
                         ('goals', 'Goals'), ('documents', 'Documents'), ('artifacts', 'Artifacts'), ('links', 'Links'),
                         ('modifiedFiles', 'Modified Files'), ('uploads', 'Uploads')]:
         field = 'sectionId:' + json.dumps(name) + ',title:'
-        code = replace_one(code, field + json.dumps(title), field + chrome(title))
+        code = patch(code, field + json.dumps(title), field + chrome(title))
     component = 'omd' if modern else 'Ied'
     section = f'kind:"client",...b,Component:{component}[b.id]'
-    code = replace_one(code, section, section.replace('Component:', 'title:window.ModelDeskLocale.chrome(b.title),Component:'))
+    code = patch(code, section, section.replace('Component:', 'title:window.ModelDeskLocale.chrome(b.title),Component:'))
     for condition in (('z', 'r') if current else ('w', 'n')):
         branch = condition + '?"See less":"See all"'
-        code = replace_one(code, branch, 'window.ModelDeskLocale.chrome(' + branch + ')')
+        code = patch(code, branch, 'window.ModelDeskLocale.chrome(' + branch + ')')
     start = code.index(symbols('function ' + ('umd' if modern else 'Oed') + '({enabledSections:'))
     end = code.index(symbols(';function ' + ('vmd' if modern else 'Ped') + '('), start)
     if '"Customize Sections"' not in code[start:end]:
@@ -153,21 +160,22 @@ def workshop_overview(code, modern, replace_one, symbols, *, current=False):
     count, has_subagents = ('B', 'C') if modern else ('C', 'B')
     running = '`${COUNT} ${HAS&&D?"subagents/tasks":HAS?f>1?"subagents":"subagent":p>1?"tasks":"task"} running`'
     localized = '`${COUNT} ${HAS&&D?"个子代理和后台任务":HAS?"个子代理":"个后台任务"}正在运行`'
-    code = replace_one(code, running.replace('COUNT', count).replace('HAS', has_subagents),
+    code = patch(code, running.replace('COUNT', count).replace('HAS', has_subagents),
                        localized.replace('COUNT', count).replace('HAS', has_subagents))
-    code = replace_one(code, '`${d} ${d>1?"subagents":"subagent"} blocked`', '`${d} 个子代理受阻`')
-    code = replace_one(code, 'A.push(`${d} blocked`)', 'A.push(`${d} 项受阻`)')
+    code = patch(code, '`${d} ${d>1?"subagents":"subagent"} blocked`', '`${d} 个子代理受阻`')
+    code = patch(code, 'A.push(`${d} blocked`)', 'A.push(`${d} 项受阻`)')
     working = 't' if current else 'u'
-    code = replace_one(code, 'A=q?"Action required":v===K.CascadeRunStatus.CANCELING?"Canceling":'+working+'?"Working":w?`${A} task${A===1?"":"s"} running`:x?"Unread":null',
+    code = patch(code, 'A=q?"Action required":v===K.CascadeRunStatus.CANCELING?"Canceling":'+working+'?"Working":w?`${A} task${A===1?"":"s"} running`:x?"Unread":null',
                        'A=q?"需要处理":v===K.CascadeRunStatus.CANCELING?"正在取消":'+working+'?"处理中":w?`${A} 个后台任务正在运行`:x?"未读":null')
-    code = replace_one(code, '(c?"Compacting":b??"Working")', '(c?"正在压缩上下文":b??"处理中")')
+    code = patch(code, '(c?"Compacting":b??"Working")', '(c?"正在压缩上下文":b??"处理中")')
     return code
 
 
 def integrate(source, assets):
     host = source.decode("utf-8")
     modern = modern_layout(host)
-    current = host.count(V236_GREETING) == 1
+    v237 = host.count(V237_GREETING) == 1
+    current = v237 or host.count(V236_GREETING) == 1
 
     def symbols(text):
         return host_symbols(text, host)
@@ -176,15 +184,15 @@ def integrate(source, assets):
         return replace_one(code, symbols(old), symbols(new))
 
     greeting_component = 'iqd' if modern else 'wid'
-    mounting_point = V236_MOUNT if current else f'function {greeting_component}(){{'
+    mounting_point = V237_MOUNT if v237 else V236_MOUNT if current else f'function {greeting_component}(){{'
     slots = (assets / "native-activity.js").read_text() + "\n" + (assets / "native-slots.js").read_text()
     thoughts = (assets / "inline-thoughts.js").read_text()
     if modern:
         slots = bind_runtime(slots, host)
         thoughts = bind_runtime(thoughts, host)
-    code = localized_host(host, modern, patch, current=current)
-    code = integrate_thoughts(code, modern, patch, current=current)
-    code = workshop_overview(code, modern, patch, symbols, current=current)
+    code = localized_host(host, modern, patch, current=current, v237=v237)
+    code = integrate_thoughts(code, modern, patch, current=current, v237=v237)
+    code = workshop_overview(code, modern, patch, symbols, current=current, v237=v237)
 
     # Give the standard reply and its native toolbar one frame. The quotable
     # reply, toolbar handlers and following turn markers keep their own nodes.
@@ -192,14 +200,18 @@ def integrate(source, assets):
     code = patch(code, reply, 'E.createElement("div",{"data-md-reply-card":""},' + reply)
     actions_end = ('isLatest:a.isLatest&&xa})),pa(ba),a.isLatest&&' if modern else
                    'isLatest:a.isLatest&&ua})),Da(pa),a.isLatest&&')
-    if current:
+    if v237:
+        actions_end = 'isLatest:a.isLatest&&wa})),ya(ma),a.isLatest&&'
+    elif current:
         actions_end = 'isLatest:a.isLatest&&ta})),wa(oa),a.isLatest&&'
     code = patch(code, actions_end, actions_end.replace('})),', '}))),', 1))
 
     mounting_point = symbols(mounting_point)
     code = replace_one(code, mounting_point, thoughts + "\n" + slots + "\n" + mounting_point)
     home = f'E.createElement({greeting_component},null)'
-    if current:
+    if v237:
+        home = f'E.createElement({greeting_component},{{overWallpaper:a,\nclassName:a&&!m?"mt-auto":void 0}})'
+    elif current:
         home = f'E.createElement({greeting_component},{{overWallpaper:a,className:a&&\n!m?"mt-auto":void 0}})'
     code = patch(code, home, f'E.createElement(E.Fragment,null,{home},E.createElement(ModelDeskNativeSurface,{{mode:"home"}}))')
     compact = 'f' if current else 'c'
@@ -210,6 +222,8 @@ def integrate(source, assets):
     start = 'return E.createElement("div",{ref:f,tabIndex:-1,onKeyDown:b,className:Yi("w-full flex h-full min-h-0 flex-col items-center relative outline-none"'
     if modern:
         start = start.replace("className:Yi(", "className:jj(")
+    if v237:
+        start = start.replace("relative outline-none", "relative isolate outline-none")
     code = patch(code, start, 'return E.createElement("div",{"data-md-chat-shell":a??""},' + start.removeprefix("return "))
     end = '!m&&E.createElement(Xhd,{convoViewContainerRef:f,cascadeId:a??"conversation"}))'
     if modern:
@@ -226,23 +240,38 @@ def integrate(source, assets):
                        "mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint),")
     visible, breakpoint = ('B', 'C') if modern else ('C', 'B')
     reserve = f'H={visible}&&{breakpoint}==="medium",I={visible}&&{breakpoint}===\n"large",J=b?.measuredFor===c'
-    if current:
+    if v237:
+        visible, breakpoint = 'D', 'E'
+        reserve = 'I=D&&E==="medium",K=D&&E==="large";D=rk()'
+        code = replace_one(code, reserve, reserve.replace('=D&&', '=D&&!mdDock&&'))
+    elif current:
         visible, breakpoint = 'C', 'D'
         reserve = 'J=C&&D==="medium",I=C&&D==="large",L=b?.measuredFor===c'
-    code = patch(code, reserve, reserve.replace(f'{visible}&&', f'{visible}&&!mdDock&&').replace('\n', ''))
+    if not v237:
+        code = patch(code, reserve, reserve.replace(f'{visible}&&', f'{visible}&&!mdDock&&').replace('\n', ''))
     outer, inner = ('XXc', 'WXc') if modern else ('fDc', 'eDc')
     content = f"E.createElement({outer}.Provider,{{value:{visible}}},E.createElement({inner}.Provider,{{value:d}},a))"
+    if v237:
+        content = f"E.createElement({outer}.Provider,{{value:d}},E.createElement({inner}.Provider,{{value:k}},a))"
     code = patch(code, content, "E.createElement(ModelDeskOverviewDock.Provider,{value:mdOwner}," + content + ")")
     transition, phase, component = ('F', 'owd', 'ymd') if modern else ('G', 'rod', 'Sed')
     ref = 'M' if current else 'L'
     if current:
         transition = 'H'
-    panel = f'{transition}.mounted&&E.createElement("div",{{ref:{ref},...{phase}({transition}.phase),"data-testid":{breakpoint}==="small"'
-    code = patch(code, panel, panel.replace(".mounted&&", ".mounted&&modelDeskPlaceOverview(mdDock,"))
+    if v237:
+        panel = 'J.mounted&&F.createElement("div",{ref:P,...zGd(J.phase),"data-testid":E===\n"small"'
+        code = replace_one(code, panel, panel.replace(".mounted&&", ".mounted&&modelDeskPlaceOverview(mdDock,"))
+    else:
+        panel = f'{transition}.mounted&&E.createElement("div",{{ref:{ref},...{phase}({transition}.phase),"data-testid":{breakpoint}==="small"'
+        code = patch(code, panel, panel.replace(".mounted&&", ".mounted&&modelDeskPlaceOverview(mdDock,"))
     end_panel = f'E.createElement({component},{{cascadeId:c,panelScope:h,onOpened:{breakpoint}==="small"?A:void 0}})))'
-    if current:
+    if v237:
+        end_panel = 'F.createElement(dwd,{cascadeId:c,panelScope:l,layout:f,elevated:E==="small",onOpened:E==="small"?C:void 0})))'
+        code = replace_one(code, end_panel, end_panel + ")")
+    elif current:
         end_panel = f'E.createElement({component},\n{{cascadeId:c,panelScope:k,layout:f,elevated:D==="small",onOpened:D==="small"?B:void 0}})))'
-    code = patch(code, end_panel, end_panel + ")")
+    if not v237:
+        code = patch(code, end_panel, end_panel + ")")
 
     control = ('ref:c,"data-testid":"agent-input-box",className:"flex flex-col w-full shrink-0",style:a&&!d?Wgd:void 0}'
                if modern else 'ref:Wo,"data-testid":"agent-input-box",className:"flex flex-col w-full shrink-0",style:Ja?{paddingBottom:"max(0px, env(safe-area-inset-bottom))"}:void 0}')

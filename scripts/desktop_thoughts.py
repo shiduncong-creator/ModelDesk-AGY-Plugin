@@ -1,8 +1,8 @@
 """Localize only the read-only body that the native thought disclosure renders."""
 
 
-def integrate_thoughts(code, modern, replace_one, *, current=False):
-    for duration in ("b", "r" if modern else "t", "R" if current else "Q"):
+def integrate_thoughts(code, modern, replace_one, *, current=False, v237=False):
+    for duration in ("b", "r" if modern else "t", "S" if v237 else "R" if current else "Q"):
         seconds = '${Math.max(1,Number(' + duration + '.seconds))}'
         title = '`Thought for ' + seconds + 's`:"Thought Process"'
         code = replace_one(code, title, '`思考用时 ' + seconds + ' 秒`:"思考摘要"')

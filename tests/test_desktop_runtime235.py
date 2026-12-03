@@ -23,7 +23,7 @@ def has_supported_runtime():
     info = SOURCE.parents[2] / 'Info.plist'
     if not SOURCE.is_file() or not info.is_file():
         return False
-    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith(('2.35.', '2.36.'))
+    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith(('2.35.', '2.36.', '2.37.'))
 
 
 class RuntimeBindingsTests(unittest.TestCase):

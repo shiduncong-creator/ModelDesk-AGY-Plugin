@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from server.storage import Store, atomic_json
 from server.thought_stream import ThoughtStream
-from server.translator import Translator
+from server.translator import ReplyError, Translator
 
 from .support import poll, sandbox
 
@@ -132,6 +132,19 @@ class ThoughtStreamTest(unittest.TestCase):
         one = {"model": "same", "base_url": "https://api.example/a"}
         two = {"model": "same", "base_url": "https://api.example/b"}
         self.assertNotEqual(stream.cache_key("custom", one, sample), stream.cache_key("custom", two, sample))
+
+    def test_corrupt_long_reply_uses_two_shorter_requests_in_order(self):
+        stream = self.stream()
+        first, second = "First paragraph. " * 32, "Second paragraph. " * 32
+        sample = {**entry(2403), "text": first.rstrip() + "\n\n" + second.rstrip()}
+        error = ReplyError("invalid_unicode", "API 回包包含无效的 Unicode 编码", retryable=True)
+        with patch.object(self.translator, "send", side_effect=[error, "第一段", "第二段"]) as send:
+            stream.retry(sample["hash"], sample)
+            result = poll(lambda: stream.snapshot("current", [sample]),
+                          lambda data: data["entries"][0]["status"] == "translated")
+            self.assertEqual(result["entries"][0]["translation"], "第一段\n\n第二段")
+            self.assertEqual([call.args[2][-1]["content"] for call in send.call_args_list],
+                             [sample["text"], first.rstrip(), second.rstrip()])
 
     def test_parallel_explicit_refresh_of_same_cached_revision_is_charged_once(self):
         first, second = self.stream(), self.stream()

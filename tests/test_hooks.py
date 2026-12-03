@@ -32,6 +32,25 @@ class HooksTest(unittest.TestCase):
         self.config = json.loads((ROOT / "hooks.json").read_text())["modeldesk-observer"]
         self.timings = []
 
+    def test_native_mcp_wrapper_inserts_ticket_into_arguments(self):
+        with sandbox() as root:
+            outer = {"ServerName": json.dumps("modeldesk-workbench_modeldesk_workbench"),
+                     "ToolName": json.dumps("dispatch_cli_agent"),
+                     "Arguments": json.dumps({"engine": "codex", "prompt": "read-only fixture", "write": False})}
+            def call(**changes):
+                return self.invoke(root, "PreToolUse", toolCall={"name":"call_mcp_tool", "args":{**outer, **changes}})
+            self.assertRegex("call_mcp_tool", self.config["PreToolUse"][0]["matcher"])
+            self.assertEqual(call(ServerName="other-server"), {})
+            self.assertEqual(call(ToolName="app_task_action"), {})
+            self.assertEqual(call(Arguments='{"conversation_id":"foreign"}')["decision"], "deny")
+            result = call()
+            self.assertEqual(result["decision"], "allow")
+            self.assertEqual(set(result["overwrite"]), {"Arguments"})
+            inner = json.loads(result["overwrite"]["Arguments"])
+            token = inner.pop("session_ticket")
+            self.assertEqual(inner, json.loads(outer["Arguments"]))
+            self.assertEqual(take(root, token, "dispatch_cli_agent"), "conv-1")
+
     def test_manifest_and_camel_case_hook_flow_under_50ms(self):
         with sandbox() as root:
             first = self.invoke(root, "SessionStart", lastUserInput="private-user-message")

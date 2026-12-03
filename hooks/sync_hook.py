@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-from server.tool_scope import SCOPE_ERROR, hook_tool, issue
+from server.tool_scope import SCOPE_ERROR, hook_tool, issue, wrapped_tool
 
 EVENTS = {"SessionStart", "PreInvocation", "PostInvocation", "PostToolUse", "Stop"}
 CLI = re.compile(r"(?:^|[\s;&|(/])(?:[\"']?)(codex|qoderclicn|qoder|gemini|agy)(?=$|[\s;\"'&|)])")
@@ -16,19 +16,33 @@ FILE_TOOLS = {"write_to_file", "replace_file_content", "multi_replace_file_conte
 
 def authorize(payload, root):
     call = payload.get("toolCall") or {}
-    tool = hook_tool(call.get("name") or call.get("toolName"))
-    if not tool:
+    name = call.get("name") or call.get("toolName")
+    wrapped = name == "call_mcp_tool"
+    tool = hook_tool(name)
+    if not wrapped and not tool:
         return {}
     try:
         args = call.get("args") or {}
         if isinstance(args, str):
             args = json.loads(args)
+        if wrapped:
+            tool = wrapped_tool(args.get("ServerName"), args.get("ToolName"))
+            if not tool:
+                return {}
+            raw = args.get("Arguments", "{}")
+            args = json.loads(raw) if isinstance(raw, str) else raw
         sid = payload.get("conversationId")
         if args.get("conversation_id") not in (None, sid):
             raise ValueError(SCOPE_ERROR)
         ticket = issue(root, tool, sid, args.get("task_id"))
-        return {"decision": "allow", "overwrite": {"session_ticket": ticket}}
+        overwrite = {"session_ticket": ticket}
+        if wrapped:
+            arguments = {**args, **overwrite}
+            overwrite = {"Arguments": json.dumps(arguments, ensure_ascii=False) if isinstance(raw, str) else arguments}
+        return {"decision": "allow", "overwrite": overwrite}
     except (OSError, TypeError, ValueError, AttributeError):
+        if wrapped and not tool:
+            return {}
         return {"decision": "deny", "reason": SCOPE_ERROR}
 
 

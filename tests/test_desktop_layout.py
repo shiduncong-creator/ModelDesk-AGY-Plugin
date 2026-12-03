@@ -161,7 +161,8 @@ class DesktopLayoutTests(unittest.TestCase):
             with zipfile.ZipFile(out) as web:
                 main = web.read("main.js").decode()
                 modern = desktop_layout.modern_layout(main)
-                current = main.count(desktop_layout.V236_GREETING) == 1
+                v237 = main.count(desktop_layout.V237_GREETING) == 1
+                current = v237 or main.count(desktop_layout.V236_GREETING) == 1
                 def host(text):
                     return desktop_layout.host_symbols(text, main)
                 tags = Tags(web.read("index.html").decode()).tags
@@ -173,8 +174,11 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertEqual(main.count('"data-md-usage":""'), 1)
                 self.assertIn('view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench"', main)
                 self.assertIn('mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint)', main)
-                reserve, visible, breakpoint = ('J', 'C', 'D') if current else ('H', 'B', 'C') if modern else ('H', 'C', 'B')
-                self.assertIn(f'{reserve}={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
+                if v237:
+                    self.assertIn('I=D&&!mdDock&&E==="medium",K=D&&!mdDock&&E==="large"', main)
+                else:
+                    reserve, visible, breakpoint = ('J', 'C', 'D') if current else ('H', 'B', 'C') if modern else ('H', 'C', 'B')
+                    self.assertIn(f'{reserve}={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
                 self.assertIn(host('.mounted&&modelDeskPlaceOverview(mdDock,E.createElement('), main)
                 toggle = ('O=q===!0,P=b==="dropdown"?E:n==="small"?D:O' if current else
                           'O=q===!0,P=b==="dropdown"?F:n==="small"?D:O' if modern else
@@ -186,7 +190,8 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertIn('label:window.ModelDeskLocale.chrome("Review"),detail:', main)
                 self.assertIn('sectionId:"backgroundTasks",title:window.ModelDeskLocale.chrome("Background Tasks")', main)
                 self.assertIn(host('{"data-md-reply-card":""},E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"}'), main)
-                boundary = ('isLatest:a.isLatest&&ta}))),wa(oa)' if current else
+                boundary = ('isLatest:a.isLatest&&wa}))),ya(ma)' if v237 else
+                            'isLatest:a.isLatest&&ta}))),wa(oa)' if current else
                             'isLatest:a.isLatest&&xa}))),pa(ba)' if modern else 'isLatest:a.isLatest&&ua}))),Da(pa)')
                 self.assertIn(boundary, main)
                 addon = next(attrs["src"] for tag, attrs in tags if tag == 'script'

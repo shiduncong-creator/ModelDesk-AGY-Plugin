@@ -12,7 +12,7 @@ from time import monotonic
 from .deliverables import available_editors
 from .main import WorkbenchServices, create_server, preference_patch
 from .storage import Scope, atomic_json, file_lock, project_root, read_json
-from .translator import PRESETS, chat_endpoint, keyless_endpoint
+from .translator import PRESETS, ReplyError, chat_endpoint, keyless_endpoint
 
 PROFILE = "antigravity-modeldesk"
 MAX_LINE = 256 * 1024
@@ -47,7 +47,7 @@ def public_error(exc):
     while exc:
         if isinstance(exc, HUDInputError):
             return str(exc)
-        if type(exc) is ValueError and exc.__traceback__:
+        if type(exc) in {ValueError, ReplyError} and exc.__traceback__:
             frame = exc.__traceback__
             while frame.tb_next:
                 frame = frame.tb_next

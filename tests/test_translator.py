@@ -1,4 +1,5 @@
 from http.client import HTTPMessage
+import gzip
 import io
 import json
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 from mcp.server.fastmcp.exceptions import ToolError
 from server.main import create_server
-from server.storage import Store
+from server.storage import Store, read_json
 from server.tool_scope import issue
 from server.translator import KeyStore, PRESETS, Translator, chat_endpoint, complete
 
@@ -63,6 +64,36 @@ class TranslatorTest(unittest.TestCase):
         self.assertEqual((self.store.root / "secrets.json").stat().st_mode & 0o777, 0o600)
         self.assertNotIn(MOCK_KEY, json.dumps(self.translator.status()))
         self.assertTrue(self.translator.status()["api_key_mask"].endswith("wxyz"))
+
+    def test_malformed_reply_recovers_once_without_recording_message_or_credentials(self):
+        answer = {"choices": [{"message": {"content": [{"type": "text", "text": "你好"}]}}]}
+        invalid = io.BytesIO(("<html>" + MOCK_KEY + "</html>").encode())
+        invalid.headers = {"Content-Type": "text/html; charset=utf-8", "X-Request-Id": MOCK_KEY}
+        good = io.BytesIO(gzip.compress(json.dumps(answer).encode()))
+        good.headers = {"Content-Type": "application/json", "Content-Encoding": "gzip"}
+        with patch.object(self.mock, "open", side_effect=[invalid, good]) as opened:
+            self.assertEqual(self.translator.translate("Hello", target="zh")["translation"], "你好")
+            self.assertEqual(opened.call_count, 2)
+            first, second = (inv.args[0] for inv in opened.call_args_list)
+            self.assertEqual(first.data, second.data)
+            self.assertIs(json.loads(first.data)["stream"], False)
+        diagnostic_path = self.store.root / "translation_reply_error.json"
+        recorded = read_json(diagnostic_path)
+        self.assertEqual((recorded["reason"], recorded["attempt"], recorded["content_type"]),
+                         ("invalid_json", 1, "text/html"))
+        self.assertNotIn(MOCK_KEY, diagnostic_path.read_text())
+        self.assertNotIn("Hello", diagnostic_path.read_text())
+
+    def test_refusal_does_not_send_again_and_missing_choices_is_reported(self):
+        refusal = {"choices": [{"message": {"content": None}, "finish_reason": "content_filter"}]}
+        with patch.object(self.mock, "open", return_value=io.BytesIO(json.dumps(refusal).encode())) as opened:
+            with self.assertRaisesRegex(ValueError, "拒绝处理"):
+                self.translator.translate("Hello")
+            opened.assert_called_once()
+        with patch.object(self.mock, "open", side_effect=[io.BytesIO(b'{"choices":[]}') for _ in range(2)]) as opened:
+            with self.assertRaisesRegex(ValueError, "缺少翻译候选"):
+                self.translator.translate("Hello")
+            self.assertEqual(opened.call_count, 2)
 
     def test_auto_translation_of_chinese_keeps_code_exact(self):
         result = self.translator.translate("中文 `some_identifier` 和 apiToken、input_path\n")

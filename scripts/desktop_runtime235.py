@@ -42,6 +42,22 @@ V236_SYMBOLS = {
     "$Gc": "rNc", "xU": "DV", "d0": "y0", "WGc": "nNc", "YGc": "pNc",
     "QZ": "NP", "yK": "nM", "xK": "mM", "Hg": "Pg", "$X": "TP",
 }
+V237_MOUNT = 'function bAd({overWallpaper:a=!1,className:b}={}){'
+V237_GREETING = V237_MOUNT + 'var c=rk().runtimeEnvironment.userCohort==="google",d=rM()?.homeGreetingMark'
+V237_SYMBOLS = {
+    "Vn": "bo", "Ixd": "bAd", "Hxd": "aAd", "$Mb": "fOb", "x1c": "p3c",
+    "tY": "nY", "myd": "GAd", "wj": "Aj", "GN": "SN", "Gsd": "Kud",
+    "Vtd": "dwd", "Wtd": "ewd", "Rtd": "j6", "Std": "$vd", "exd": "yzd",
+    "hEd": "DGd", "y4": "UR", "A2c": "GRb", "z2c": "FRb", "eEd": "zGd", "Qmd": "vpd",
+    "wyd": "QAd", "zyd": "TAd", "Ayd": "UAd", "K": "L",
+    "Vg": "Xg", "zd": "Ad", "Hvc": "nxc", "Gvc": "mxc", "Cl": "Jl",
+    "JL": "RL", "IL": "QL", "Bl": "Il", "xl": "El", "sra": "rra", "rra": "qra",
+    "ND": "RD", "Wo": "$o", "cPb": "jQb", "NF": "TF", "GR": "xR",
+    "SF": "YF", "TF": "ZF", "I$a": "K$a", "xo": "Do",
+    "vl": "Cl", "no": "to", "vd": "sd", "pf": "of", "qf": "pf",
+    "rNc": "jPc", "DV": "wV", "y0": "s0", "nNc": "fPc", "pNc": "hPc",
+    "NP": "FP", "nM": "vM", "mM": "uM", "TP": "LP",
+}
 
 
 def symbol_pattern(bindings):
@@ -50,9 +66,14 @@ def symbol_pattern(bindings):
 
 _V2352_SYMBOL = symbol_pattern(V2352_SYMBOLS)
 _V236_SYMBOL = symbol_pattern(V236_SYMBOLS)
+# Avoid matching identifiers within fixed CSS classes such as text-xl.
+_V237_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(V237_SYMBOLS).pattern)
 
 
 def host_symbols(text: str, host_code: str) -> str:
+    if host_code.count(V237_GREETING) == 1:
+        original = _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
+        return _V237_SYMBOL.sub(lambda match: V237_SYMBOLS[match.group()], original)
     if host_code.count(V236_GREETING) == 1:
         return _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
     if host_code.count(V2352_GREETING) == 1:
@@ -126,7 +147,7 @@ def runtime235(source: str) -> str:
 
 
 def bind_runtime(source: str, host_code: str) -> str:
-    overrides = _V236_WITNESSES if host_code.count(V236_GREETING) == 1 else {}
+    overrides = _V236_WITNESSES if any(host_code.count(w) == 1 for w in (V236_GREETING, V237_GREETING)) else {}
     for group, witnesses in _CONTRACTS.items():
         for witness in witnesses:
             witness = host_symbols(overrides.get(witness, witness), host_code)
