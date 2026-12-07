@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-from scripts.desktop_runtime235 import bind_runtime, host_symbols, runtime235
+from scripts.desktop_runtime235 import V238_GREETING, bind_runtime, host_symbols, runtime235
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,13 +23,16 @@ def has_supported_runtime():
     info = SOURCE.parents[2] / 'Info.plist'
     if not SOURCE.is_file() or not info.is_file():
         return False
-    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith(('2.35.', '2.36.', '2.37.'))
+    return plistlib.loads(info.read_bytes())['CFBundleShortVersionString'].startswith(('2.35.', '2.36.', '2.37.', '2.38.'))
 
 
 class RuntimeBindingsTests(unittest.TestCase):
     def test_lexical_boundaries_preserve_properties_and_longer_names(self):
         self.assertEqual(runtime235('YBc(); $ca(step); view.$ca(); testYBc(); zy.createPortal();'),
                          '$Gc(); ada(step); view.$ca(); testYBc(); hz.createPortal();')
+        self.assertEqual(host_symbols('for (const item of items) jf(item); "Drop to add to group";',
+                                      V238_GREETING),
+                         'for (const item of items) vf(item); "Drop to add to group";')
 
     @unittest.skipUnless(has_supported_runtime() and CHROME.is_file(), 'requires a supported installed host and Chrome')
     def test_replay_in_upstream_react_and_state_selectors(self):

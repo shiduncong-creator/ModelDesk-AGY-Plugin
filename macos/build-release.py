@@ -105,7 +105,9 @@ def main():
     os.environ["PYTHONDONTWRITEBYTECODE"] = "1"
     prefix = args.python_prefix
     if not prefix:
-        exe = subprocess.check_output(["uv", "python", "find", "--managed-python", "3.12.14"], text=True).strip()
+        exe = subprocess.check_output(
+            ["uv", "python", "find", "--system", "--managed-python", "3.12.14"], text=True
+        ).strip()
         prefix = Path(exe).parent.parent
     with tempfile.TemporaryDirectory(prefix=".build-release-", dir=dest.parent) as tmp:
         stage = Path(tmp)

@@ -1,15 +1,15 @@
 # 吉米奈的工作台
 
-基于 Antigravity 2.37.0 的独立 macOS 桌面，在原生项目列表和聊天窗口中集成像素工坊、派单状态、实时翻译、MP 上下文、HP 账户额度与文件右键操作。源码中的 ModelDesk 是插件和数据使用的内部名称。
+基于 Antigravity 2.38.0 的独立 macOS 桌面，在原生项目列表和聊天窗口中集成像素工坊、派单状态、实时翻译、MP 上下文、HP 账户额度与文件右键操作。源码中的 ModelDesk 是插件和数据使用的内部名称。
 
-## 下载 2.37.0
+## 下载 2.38.0
 
-2.37.0 适配新版 Antigravity 的主页、会话、工坊状态、思考摘要原位翻译及额度显示，并包含此前的派单授权和翻译回包修复。
+2.38.0 适配新版 Antigravity 的主页、会话、工坊状态、思考摘要原位翻译及额度显示，并包含此前的派单授权和翻译回包修复。
 
 | 你的设备和用途 | 下载 | 拿到后怎么用 |
 | --- | --- | --- |
-| **Mac · Apple Silicon（M 系列）**，macOS 13 或更新 | **[下载 macOS 安装包（DMG）](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/download/v2.37.0/ModelDesk-2.37.0-macOS-Apple-Silicon.dmg)** | 打开镜像，双击「安装吉米奈的工作台」，完成后从 Dock 启动。 |
-| **Windows**，在本机用 AI 接手移植 | **[下载 Windows AI 接手包（ZIP）](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/download/v2.37.0/ModelDesk-2.37.0-Windows-AI-Handoff.zip)** | 全部解压，用编程 AI 打开 `源码` 文件夹，复制顶层《Windows-AI部署指引.md》里的提示词。包内含源码和指引，Windows 安装器仍待移植。 |
+| **Mac · Apple Silicon（M 系列）**，macOS 13 或更新 | **[下载 macOS 安装包（DMG）](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/download/v2.38.0/ModelDesk-2.38.0-macOS-Apple-Silicon.dmg)** | 打开镜像，双击「安装吉米奈的工作台」，完成后从 Dock 启动。 |
+| **Windows**，在本机用 AI 接手移植 | **[下载 Windows AI 接手包（ZIP）](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/download/v2.38.0/ModelDesk-2.38.0-Windows-AI-Handoff.zip)** | 全部解压，用编程 AI 打开 `源码` 文件夹，复制顶层《Windows-AI部署指引.md》里的提示词。包内含源码和指引，Windows 安装器仍待移植。 |
 
 Mac 安装包使用 Apple Development 开发签名，尚未通过 Apple 公证，首次打开可能被 Gatekeeper 拦截。
 
@@ -17,7 +17,7 @@ Mac 安装包使用 Apple Development 开发签名，尚未通过 Apple 公证�
 
 确认 DMG 来自本仓库的 Releases。双击「安装吉米奈的工作台」后，若看到系统拦截提示，进入**系统设置 → 隐私与安全性**，向下滚动并点**「仍要打开」**（Open Anyway），再在弹窗中确认打开。 [Apple 官方说明](https://support.apple.com/zh-cn/102445)
 
-[macOS 简明使用说明](docs/简明使用说明.txt) · [Windows 部署指引](docs/Windows-AI部署指引.md) · [版本说明与校验值](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/tag/v2.37.0)
+[macOS 简明使用说明](docs/简明使用说明.txt) · [Windows 部署指引](docs/Windows-AI部署指引.md) · [版本说明与校验值](https://github.com/shiduncong-creator/ModelDesk-AGY-Plugin/releases/tag/v2.38.0)
 
 开发者可以用 **Code → Download ZIP** 获取当前分支源码。解压后，在含 `pyproject.toml` 的目录开始构建。[macOS 构建步骤](docs/HANDOFF.md)
 

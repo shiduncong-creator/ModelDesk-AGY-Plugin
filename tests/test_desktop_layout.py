@@ -38,6 +38,10 @@ class DesktopLayoutTests(unittest.TestCase):
             with zipfile.ZipFile(io.BytesIO(BUILD["original_bundle"](SOURCE))) as web:
                 for name in ("jetbox.css", "compiled_tailwind.css"):
                     (path / name).write_bytes(web.read(name))
+                uses_shimmer_track = b'className:"shimmer-text-track"' in web.read("main.js")
+            shimmer = '<span class="shimmer-text-content">1 个后台任务正在运行</span>'
+            if uses_shimmer_track:
+                shimmer = f'<span class="shimmer-text-track">{shimmer}</span>'
             theme = (ROOT / "ui/host/theme.css").as_uri()
             page = path / "activity.html"
             page.write_text(f'''<!doctype html><meta charset="utf-8">
@@ -52,7 +56,7 @@ class DesktopLayoutTests(unittest.TestCase):
                       <div class="flex flex-col px-2" data-testid="cascade-system-message-toolbar">
                         <button type="button" data-testid="idle-status-text"
                           class="flex items-center gap-1.5 text-muted-foreground min-w-0 max-w-full border-none bg-transparent outline-none text-left truncate self-start -mt-1 mb-1">
-                          <span class="animate-shimmer-text truncate"><span class="shimmer-text-mask"><span class="shimmer-text-content">1 个后台任务正在运行</span></span></span>
+                          <span class="animate-shimmer-text truncate"><span class="shimmer-text-mask">{shimmer}</span></span>
                         </button>
                         <div class="-mx-1 flex flex-wrap items-center gap-x-1 gap-y-0.5 pt-3"><button>复制</button></div>
                       </div>
@@ -161,7 +165,8 @@ class DesktopLayoutTests(unittest.TestCase):
             with zipfile.ZipFile(out) as web:
                 main = web.read("main.js").decode()
                 modern = desktop_layout.modern_layout(main)
-                v237 = main.count(desktop_layout.V237_GREETING) == 1
+                v238 = main.count(desktop_layout.V238_GREETING) == 1
+                v237 = v238 or main.count(desktop_layout.V237_GREETING) == 1
                 current = v237 or main.count(desktop_layout.V236_GREETING) == 1
                 def host(text):
                     return desktop_layout.host_symbols(text, main)
@@ -175,7 +180,8 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertIn('view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench"', main)
                 self.assertIn('mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint)', main)
                 if v237:
-                    self.assertIn('I=D&&!mdDock&&E==="medium",K=D&&!mdDock&&E==="large"', main)
+                    medium = 'J' if v238 else 'I'
+                    self.assertIn(f'{medium}=D&&!mdDock&&E==="medium",K=D&&!mdDock&&E==="large"', main)
                 else:
                     reserve, visible, breakpoint = ('J', 'C', 'D') if current else ('H', 'B', 'C') if modern else ('H', 'C', 'B')
                     self.assertIn(f'{reserve}={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
@@ -190,7 +196,8 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertIn('label:window.ModelDeskLocale.chrome("Review"),detail:', main)
                 self.assertIn('sectionId:"backgroundTasks",title:window.ModelDeskLocale.chrome("Background Tasks")', main)
                 self.assertIn(host('{"data-md-reply-card":""},E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"}'), main)
-                boundary = ('isLatest:a.isLatest&&wa}))),ya(ma)' if v237 else
+                boundary = ('isLatest:a.isLatest&&Aa}))),wa(ka)' if v238 else
+                            'isLatest:a.isLatest&&wa}))),ya(ma)' if v237 else
                             'isLatest:a.isLatest&&ta}))),wa(oa)' if current else
                             'isLatest:a.isLatest&&xa}))),pa(ba)' if modern else 'isLatest:a.isLatest&&ua}))),Da(pa)')
                 self.assertIn(boundary, main)

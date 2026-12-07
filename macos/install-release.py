@@ -12,12 +12,12 @@ import subprocess
 import sys
 import tempfile
 
-VERSION = "2.37.0"
-RELEASE_VERSION = "2.37.0"
-UPSTREAM_URL = "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.37.0-6712985268387840/darwin-arm/Antigravity.dmg"
-DMG_HASH = "ae8e90a64d9d983ed28fca5a8141f603a734148386957bf002e1bd18430a35c4"
+VERSION = "2.38.0"
+RELEASE_VERSION = "2.38.0"
+UPSTREAM_URL = "https://storage.googleapis.com/antigravity-public/antigravity-hub/2.38.0-4725664708952064/darwin-arm/Antigravity.dmg"
+DMG_HASH = "2091a419f4fc84fb253001cf16a791ce063c9a1029ac0a94e2b4635b38bcff81"
 GOOGLE = ('identifier "com.google.antigravity" and anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"'
-          ' and cdhash H"d5ff3b76205c0e012129a7a3278db4bd39d0ea0c"')
+          ' and cdhash H"5df694f47deda70707a7b1470f1effe83383d993"')
 REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 NAME = "吉米奈的工作台.app"
 

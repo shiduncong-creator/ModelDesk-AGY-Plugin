@@ -58,6 +58,22 @@ V237_SYMBOLS = {
     "rNc": "jPc", "DV": "wV", "y0": "s0", "nNc": "fPc", "pNc": "hPc",
     "NP": "FP", "nM": "vM", "mM": "uM", "TP": "LP",
 }
+V238_MOUNT = 'function zRd({overWallpaper:a=!1,className:b}={}){'
+V238_GREETING = V238_MOUNT + 'var c=Kk().runtimeEnvironment.userCohort==="google",d=iK()?.homeGreetingMark'
+V238_SYMBOLS = {
+    "bo": "yo", "bAd": "zRd", "aAd": "yRd", "fOb": "vYb", "p3c": "Chd",
+    "nY": "xW", "GAd": "jSd", "Aj": "Mj", "SN": "IL",
+    "dwd": "uNd", "ewd": "vNd", "Kud": "rMd", "j6": "m5", "$vd": "qNd",
+    "DGd": "xYd", "UR": "UP", "GRb": "R0b", "FRb": "Q0b", "zGd": "tYd", "yzd": "VQd",
+    "vpd": "aHd", "QAd": "ASd", "TAd": "DSd", "UAd": "ESd", "L": "M",
+    "yea": "Dea", "Xg": "dh", "Aea": "Fea", "Cea": "Hea", "Ad": "Kd",
+    "cda": "fda", "nxc": "eLc", "mxc": "dLc", "Jl": "dm", "RL": "PJ", "QL": "OJ",
+    "Il": "cm", "El": "Zl", "rra": "Gra", "qra": "Fra", "RD": "OD", "$o": "tp",
+    "jQb": "v_b", "TF": "Or", "xR": "wP", "YF": "Tr", "ZF": "Ur", "K$a": "dCa", "Do": "$o",
+    "Cl": "Xl", "to": "Mo", "sd": "Hd", "of": "vf", "pf": "xf",
+    "jPc": "K2c", "wV": "PT", "s0": "SZ", "fPc": "x2c", "hPc": "I2c",
+    "FP": "HN", "vM": "xK", "uM": "wK", "Pg": "Wg", "LP": "IN",
+}
 
 
 def symbol_pattern(bindings):
@@ -68,11 +84,20 @@ _V2352_SYMBOL = symbol_pattern(V2352_SYMBOLS)
 _V236_SYMBOL = symbol_pattern(V236_SYMBOLS)
 # Avoid matching identifiers within fixed CSS classes such as text-xl.
 _V237_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(V237_SYMBOLS).pattern)
+# Compose the two rename tables before scanning source. The old Date helper's
+# minified name was "of" and the quota hook was "to". Neither spelling is
+# a binding in the 2.36 templates, which use them as code and display text.
+_V238_FROM_236 = {old: new for old, new in V238_SYMBOLS.items() if old not in ("of", "to")}
+_V238_FROM_236.update({old: V238_SYMBOLS.get(mid, mid) for old, mid in V237_SYMBOLS.items()})
+_V238_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(_V238_FROM_236).pattern)
 
 
 def host_symbols(text: str, host_code: str) -> str:
-    if host_code.count(V237_GREETING) == 1:
+    v238 = host_code.count(V238_GREETING) == 1
+    if v238 or host_code.count(V237_GREETING) == 1:
         original = _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
+        if v238:
+            return _V238_SYMBOL.sub(lambda match: _V238_FROM_236[match.group()], original)
         return _V237_SYMBOL.sub(lambda match: V237_SYMBOLS[match.group()], original)
     if host_code.count(V236_GREETING) == 1:
         return _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
@@ -139,6 +164,14 @@ _V236_WITNESSES = {
     'case "fileView":if(typeof u.uri!=="string"||!u.uri||!YGc(u.keepOpen)||!YGc(u.background))return!1;v=q(u.targetConversationId);':
         'case "fileView":if(typeof t.uri!=="string"||!t.uri||!YGc(t.keepOpen)||!YGc(t.background))return!1;v=q(t.targetConversationId);',
 }
+_V238_WITNESSES = {
+    'if(!b||!a.retrieveUserQuotaSummary)return a;var c=a.retrieveUserQuotaSummary.bind(a);':
+        'function Jwa(a){var b=a.retrieveUserQuotaSummary?.bind(a),c=a.claimBankedQuotaReset?.bind(a);if(!b&&!c)return a;',
+    'retrieveUserQuotaSummary?.(D)?.then(F=>{p(F.response?.groups||[])':
+        'let {response:h}=g(await f(d===void 0?a(c):a(c,d)));return Xcb(h)',
+    'case "fileView":if(typeof u.uri!=="string"||!u.uri||!YGc(u.keepOpen)||!YGc(u.background))return!1;v=q(u.targetConversationId);':
+        'case "fileView":if(typeof v.uri!=="string"||!v.uri||!YGc(v.keepOpen)||!YGc(v.background))return!1;w=r(v.targetConversationId);',
+}
 
 
 def runtime235(source: str) -> str:
@@ -147,7 +180,9 @@ def runtime235(source: str) -> str:
 
 
 def bind_runtime(source: str, host_code: str) -> str:
-    overrides = _V236_WITNESSES if any(host_code.count(w) == 1 for w in (V236_GREETING, V237_GREETING)) else {}
+    overrides = _V236_WITNESSES if any(host_code.count(w) == 1 for w in (V236_GREETING, V237_GREETING, V238_GREETING)) else {}
+    if host_code.count(V238_GREETING) == 1:
+        overrides = {**overrides, **_V238_WITNESSES}
     for group, witnesses in _CONTRACTS.items():
         for witness in witnesses:
             witness = host_symbols(overrides.get(witness, witness), host_code)
