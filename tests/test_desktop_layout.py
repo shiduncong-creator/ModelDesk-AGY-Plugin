@@ -165,7 +165,8 @@ class DesktopLayoutTests(unittest.TestCase):
             with zipfile.ZipFile(out) as web:
                 main = web.read("main.js").decode()
                 modern = desktop_layout.modern_layout(main)
-                v238 = main.count(desktop_layout.V238_GREETING) == 1
+                v239 = main.count(desktop_layout.V239_GREETING) == 1
+                v238 = v239 or main.count(desktop_layout.V238_GREETING) == 1
                 v237 = v238 or main.count(desktop_layout.V237_GREETING) == 1
                 current = v237 or main.count(desktop_layout.V236_GREETING) == 1
                 def host(text):
@@ -179,14 +180,18 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertEqual(main.count('"data-md-usage":""'), 1)
                 self.assertIn('view.key!=="mcp-app/modeldesk-workbench_modeldesk_workbench/open_workbench"', main)
                 self.assertIn('mdDock=modelDeskOverviewDock(mdSlot,c,b?.breakpoint)', main)
-                if v237:
+                if v239:
+                    self.assertIn('J=E&&!mdDock&&D==="medium",K=E&&!mdDock&&D==="large"', main)
+                    self.assertIn('"data-md-verbatim":"","data-testid":"project-header"', main)
+                elif v237:
                     medium = 'J' if v238 else 'I'
                     self.assertIn(f'{medium}=D&&!mdDock&&E==="medium",K=D&&!mdDock&&E==="large"', main)
                 else:
                     reserve, visible, breakpoint = ('J', 'C', 'D') if current else ('H', 'B', 'C') if modern else ('H', 'C', 'B')
                     self.assertIn(f'{reserve}={visible}&&!mdDock&&{breakpoint}==="medium",I={visible}&&!mdDock&&{breakpoint}==="large"', main)
                 self.assertIn(host('.mounted&&modelDeskPlaceOverview(mdDock,E.createElement('), main)
-                toggle = ('O=q===!0,P=b==="dropdown"?E:n==="small"?D:O' if current else
+                toggle = ('O=q===!0,P=b==="dropdown"?D:n==="small"?E:O' if v239 else
+                          'O=q===!0,P=b==="dropdown"?E:n==="small"?D:O' if current else
                           'O=q===!0,P=b==="dropdown"?F:n==="small"?D:O' if modern else
                           'R=q===!0,O=b==="dropdown"?G:n==="small"?D:R')
                 self.assertIn(toggle, main)
@@ -194,9 +199,11 @@ class DesktopLayoutTests(unittest.TestCase):
                 self.assertIn(host('E.createElement(ModelDeskInlineThought,{'+expected_thought+'})'), main)
                 self.assertNotIn('b.payload.overviewPanelOpen&&(a.overviewPanelOpen=', main)
                 self.assertIn('label:window.ModelDeskLocale.chrome("Review"),detail:', main)
-                self.assertIn('sectionId:"backgroundTasks",title:window.ModelDeskLocale.chrome("Background Tasks")', main)
+                background_label = 'case "backgroundTasks":return ' if v239 else 'sectionId:"backgroundTasks",title:'
+                self.assertIn(background_label + 'window.ModelDeskLocale.chrome("Background Tasks")', main)
                 self.assertIn(host('{"data-md-reply-card":""},E.createElement("div",{"data-testid":"agent-response","data-quotable":"true"}'), main)
-                boundary = ('isLatest:a.isLatest&&Aa}))),wa(ka)' if v238 else
+                boundary = ('isLatest:a.isLatest&&wa}))),qa(ka)' if v239 else
+                            'isLatest:a.isLatest&&Aa}))),wa(ka)' if v238 else
                             'isLatest:a.isLatest&&wa}))),ya(ma)' if v237 else
                             'isLatest:a.isLatest&&ta}))),wa(oa)' if current else
                             'isLatest:a.isLatest&&xa}))),pa(ba)' if modern else 'isLatest:a.isLatest&&ua}))),Da(pa)')

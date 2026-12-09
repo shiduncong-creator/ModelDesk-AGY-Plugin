@@ -74,6 +74,22 @@ V238_SYMBOLS = {
     "jPc": "K2c", "wV": "PT", "s0": "SZ", "fPc": "x2c", "hPc": "I2c",
     "FP": "HN", "vM": "xK", "uM": "wK", "Pg": "Wg", "LP": "IN",
 }
+V239_MOUNT = 'function A3d({overWallpaper:a=!1,className:b}={}){'
+V239_GREETING = V239_MOUNT + 'var c=Xk().runtimeEnvironment.userCohort==="google",d=sI()?.homeGreetingMark'
+V239_SYMBOLS = {
+    "yo": "zo", "zRd": "A3d", "yRd": "z3d", "vYb": "F1b", "Chd": "Ltd",
+    "xW": "YV", "jSd": "n4d", "Mj": "Sj", "IL": "YJ", "ztc": "UEc",
+    "uNd": "a_d", "vNd": "b_d", "m5": "b5", "qNd": "PZd",
+    "xYd": "qbe", "UP": "yO", "R0b": "u5b", "Q0b": "t5b", "VQd": "O2d",
+    "ASd": "F4d", "DSd": "I4d", "ESd": "J4d", "Jwa": "jxa", "Xcb": "hfb",
+    "Dea": "Cea", "Hea": "Gea", "Fea": "Eea", "dh": "gh", "Kd": "Id", "fda": "eda",
+    "eLc": "VYc", "dLc": "UYc", "dm": "mm", "PJ": "ZH", "OJ": "YH",
+    "cm": "lm", "Zl": "hm", "Gra": "Wra", "Fra": "Vra", "OD": "NB", "tp": "mp",
+    "v_b": "S3b", "Or": "pr", "wP": "aO", "Tr": "ur", "Ur": "vr",
+    "dCa": "kDa", "$o": "zxa", "Xl": "fm", "Mo": "No", "Hd": "Ed", "vf": "If", "xf": "Jf",
+    "K2c": "Sed", "PT": "ZS", "SZ": "ZZ", "x2c": "h0c", "I2c": "Qed",
+    "HN": "HM", "xK": "KI", "wK": "JI", "Wg": "$g", "IN": "IM",
+}
 
 
 def symbol_pattern(bindings):
@@ -90,14 +106,17 @@ _V237_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(V237_SYMBOLS).pattern)
 _V238_FROM_236 = {old: new for old, new in V238_SYMBOLS.items() if old not in ("of", "to")}
 _V238_FROM_236.update({old: V238_SYMBOLS.get(mid, mid) for old, mid in V237_SYMBOLS.items()})
 _V238_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(_V238_FROM_236).pattern)
+_V239_SYMBOL = re.compile(r"(?<!-)" + symbol_pattern(V239_SYMBOLS).pattern)
 
 
 def host_symbols(text: str, host_code: str) -> str:
-    v238 = host_code.count(V238_GREETING) == 1
+    v239 = host_code.count(V239_GREETING) == 1
+    v238 = v239 or host_code.count(V238_GREETING) == 1
     if v238 or host_code.count(V237_GREETING) == 1:
         original = _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
         if v238:
-            return _V238_SYMBOL.sub(lambda match: _V238_FROM_236[match.group()], original)
+            latest = _V238_SYMBOL.sub(lambda match: _V238_FROM_236[match.group()], original)
+            return _V239_SYMBOL.sub(lambda match: V239_SYMBOLS[match.group()], latest) if v239 else latest
         return _V237_SYMBOL.sub(lambda match: V237_SYMBOLS[match.group()], original)
     if host_code.count(V236_GREETING) == 1:
         return _V236_SYMBOL.sub(lambda match: V236_SYMBOLS[match.group()], text)
@@ -172,6 +191,17 @@ _V238_WITNESSES = {
     'case "fileView":if(typeof u.uri!=="string"||!u.uri||!YGc(u.keepOpen)||!YGc(u.background))return!1;v=q(u.targetConversationId);':
         'case "fileView":if(typeof v.uri!=="string"||!v.uri||!YGc(v.keepOpen)||!YGc(v.background))return!1;w=r(v.targetConversationId);',
 }
+_V239_WITNESSES = {
+    'var vl=function(a=nl){var b=a===nl?Lqa:Kqa(a),c=(d,f={})=>{({equalityFn:f=':
+        'lm=function(a=hm){var b=a===hm?Wra:Vra(a),c=(d,f={})=>{({equalityFn:f=',
+    'var WD=(a,b)=>{if(!b||!a.trajectorySummaries?.indexes?.byParent?.[b])':
+        'pDa=new WeakMap,pr=(a,b)=>{if(!b||!a.trajectorySummaries?.indexes?.byParent?.[b])',
+    'f=bE(a,b).map(g=>cE(g,c[g]))': 'f||(f=ur(a,b).map(g=>vr(g,c[g])).sort(',
+    'return{subagentName:b?.typeName||"Subagent",toolSummary:b?.role||b?.typeName||a||""}':
+        'return{subagentName:c,toolSummary:b?.role||b?.typeName||a||""}',
+    'case "fileView":if(typeof u.uri!=="string"||!u.uri||!YGc(u.keepOpen)||!YGc(u.background))return!1;v=q(u.targetConversationId);':
+        'case "fileView":if(typeof v.uri!=="string"||!v.uri||!Qed(v.keepOpen)||!Qed(v.background))return!1;u=r(v.targetConversationId);',
+}
 
 
 def runtime235(source: str) -> str:
@@ -180,9 +210,12 @@ def runtime235(source: str) -> str:
 
 
 def bind_runtime(source: str, host_code: str) -> str:
-    overrides = _V236_WITNESSES if any(host_code.count(w) == 1 for w in (V236_GREETING, V237_GREETING, V238_GREETING)) else {}
-    if host_code.count(V238_GREETING) == 1:
+    v239 = host_code.count(V239_GREETING) == 1
+    overrides = _V236_WITNESSES if v239 or any(host_code.count(w) == 1 for w in (V236_GREETING, V237_GREETING, V238_GREETING)) else {}
+    if v239 or host_code.count(V238_GREETING) == 1:
         overrides = {**overrides, **_V238_WITNESSES}
+    if v239:
+        overrides = {**overrides, **_V239_WITNESSES}
     for group, witnesses in _CONTRACTS.items():
         for witness in witnesses:
             witness = host_symbols(overrides.get(witness, witness), host_code)
